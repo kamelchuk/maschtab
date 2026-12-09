@@ -1,0 +1,7 @@
+[Unit]
+Description=Maschtab.com: перебудувати сайт одразу, щойно двигун додав новину у сховище
+[Path]
+PathChanged=/var/lib/maschtab/news.db
+Unit=maschtab-site.service
+[Install]
+WantedBy=paths.target
