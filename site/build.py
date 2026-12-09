@@ -253,6 +253,46 @@ def alt_image(p):
     p['kind'] = 'photo'; p['alt_done'] = a['url']; p['alt_by'] = a['by']; p['alt_link'] = a['link']
 
 
+# ---------- сховище новин двигуна (Юрій 09.12: спочатку сайт, потім Telegram) ----------
+STORE = os.environ.get('MASCHTAB_STORE', '')
+
+
+def store_posts():
+    """Новини зі сховища двигуна (/var/lib/maschtab/news.db) у форматі сайту. Порожньо, якщо сховища немає."""
+    if not STORE or not os.path.exists(STORE): return []
+    import sqlite3
+    try:
+        c = sqlite3.connect(f'file:{STORE}?mode=ro', uri=True, timeout=10)
+        try: rows = c.execute('select id, ts, data, photo, tg_msg from news').fetchall()
+        finally: c.close()
+    except Exception as ex: print('store read fail', ex); return []
+    out = []
+    for sid, ts, data, photo, tg_msg in rows:
+        d = json.loads(data)
+        p = {'id': sid, 'store': True, 'ts': ts, 'title': d['title'], 'body': d['body'], 'src': d.get('src', ''), 'link': d.get('link', ''),
+             'rubric': d.get('rubric'), 'tags': re.findall(r'#([\wʼ\'’-]+)', d.get('tags') or ''), 'tg': tg_msg, 'store_photo': photo,
+             'photo_by': d.get('photoBy') or (d.get('src', '') if photo else ''), 'photo_link': d.get('photoUrl') or (f"https://t.me/{d.get('img_id') or d.get('id')}" if photo and d.get('id') else ''),
+             'orig_done': 'store', 'long_tried': True}
+        links = d.get('links') or []
+        if links: p['article_url'] = links[0]
+        L = d.get('long')
+        if L: p['long'] = {'lede': L['lede'], 'bullets': L['bullets'][:3], 'paragraphs': L['paragraphs'], 'seo_description': L.get('seo') or L['lede'][:160], 'model': 'engine'}
+        E = d.get('en')
+        if E: p['en'] = {'title': E['headline'], 'lede': E['lede'], 'bullets': E.get('points', [])[:3], 'paragraphs': E['paragraphs'], 'seo_description': E.get('seo') or E['lede'][:160]}
+        out.append(p)
+    return out
+
+
+def store_image(p):
+    """Чисте фото, яке двигун обрав для новини, -> /img/<id>.jpg (кроп 16:9 з обличчями)."""
+    big = os.path.join(OUT, 'img', f"{p['id']}.jpg")
+    if not p.get('store_photo'): p['kind'] = 'text'; return
+    if os.path.exists(big): p['kind'] = 'photo'; return
+    from PIL import Image
+    try: save_pics(p, smart_crop(Image.open(p['store_photo']).convert('RGB'))); p['kind'] = 'photo'
+    except Exception as ex: print('store img fail', p['id'], ex); p['kind'] = 'text'
+
+
 # ---------- Втрати ворога (Генштаб ЗСУ) ----------
 NUMW = {'один': 1, 'одного': 1, 'одну': 1, 'одна': 1, 'два': 2, 'дві': 2, 'двох': 2, 'три': 3, 'трьох': 3, 'чотири': 4, 'чотирьох': 4, "п’ять": 5, "п'ять": 5, 'шість': 6, 'сім': 7, 'вісім': 8, "дев’ять": 9, "дев'ять": 9, 'десять': 10}
 LOSS_KEYS = [('Особовий склад', 'personnel_units', r'склали\s+([\d\s]+)\s+ос'), ('Танки', 'tanks', r'(\S+)\s+танк'),
@@ -445,7 +485,7 @@ def article(p, posts, rel=None):
         by, link = (p['alt_by'], p['alt_link']) if p.get('alt_by') else (p['photo_by'], p['photo_link'])
         cap = f'Фото: <a href="{e(link)}" rel="noopener nofollow" target="_blank">{e(by)}</a>' if by else 'Ілюстрація: Maschtab'
         photo = f'<div class="fig" style="margin-top:16px">{img(p)}</div><div class="caption">{cap}</div>'
-    tg = f'https://t.me/{CHANNEL}/{p["id"]}'
+    tg = f'https://t.me/{CHANNEL}/{p["tg"]}' if p.get('tg') else (f'https://t.me/{CHANNEL}' if p.get('store') else f'https://t.me/{CHANNEL}/{p["id"]}')
     share = f'https://t.me/share/url?url={SITE}{url(p)}'
     ld = json.dumps({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': p['title'][:110], 'datePublished': kyiv(p['ts']).isoformat(),
                      'image': [f'{SITE}/img/{p["id"]}.jpg'] if p.get('kind') else [], 'publisher': {'@type': 'Organization', 'name': 'Maschtab'},
@@ -949,15 +989,26 @@ def main():
     except Exception as ex: print('losses fail', ex)
     db_f = os.path.join(DATA, 'posts.json')
     db = {int(k): v for k, v in json.load(open(db_f, encoding='utf-8')).items()} if os.path.exists(db_f) else {}
-    new = fetch(pages, set(db)) if not OFFLINE else []
+    t_start = time.time()
+    st = store_posts()
+    known = {k for k in db if k < 100000}  # номери постів TG; новини сховища мають номери від 100000
+    new = fetch(pages, known) if not OFFLINE else []
+    # пости TG, що вже є на сайті як новини сховища (ті самі новини з посиланням на сайт), не дублюємо
+    st_tg = {p['tg'] for p in st if p.get('tg')}; st_titles = {p['title'].strip() for p in st}
+    dup = {p['id'] for p in new if p['id'] in st_tg or p['title'].strip() in st_titles} | {k for k, v in db.items() if k < 100000 and (k in st_tg or v['title'].strip() in st_titles)}
     for p in new:
+        if p['id'] in dup: continue
         old = db.get(p['id'], {}); p['kind'] = old.get('kind'); db[p['id']] = {**old, **p}
+    for k in dup: db.pop(k, None)
+    for p in st:
+        old = db.get(p['id'], {}); db[p['id']] = {**old, **p}
+        if not OFFLINE: store_image(db[p['id']])
     rm = rubric_map()
     for p in db.values():
         p['rubric'] = rm.get(p['id']) or p.get('rubric') or guess(p)
         if p['rubric'] == 'Технології': p['rubric'] = 'Наука і технології'
         if p['rubric'] not in RUB: p['rubric'] = guess(p)
-        if not p.get('kind') and not OFFLINE: save_image(p)
+        if not p.get('kind') and not OFFLINE and not p.get('store'): save_image(p)
     try:
         if OFFLINE: raise ImportError('MASCHTAB_OFFLINE=1')
         import longform
@@ -981,8 +1032,10 @@ def main():
     posts = sorted((p for p in db.values() if p['id'] not in nosite), key=lambda p: -p['ts'])  # Юрій 29.11: неофіційні джерела — лише Telegram
     if not posts: print('no posts'); return
     build_site(posts)
-    print(f'ok: {len(new)} fetched, {len(posts)} total, latest {posts[0]["id"]} {hm(posts[0]["ts"])}')
+    print(f'ok: {len(new)} fetched, {len(st)} from store, {len(posts)} total, latest {posts[0]["id"]} {hm(posts[0]["ts"])}')
+    return STORE and os.path.exists(STORE) and os.path.getmtime(STORE) > t_start  # поки збирали, двигун додав нову новину
 
 
 if __name__ == '__main__':
-    main()
+    for _ in range(3):  # якщо під час збірки в сховищі з'явилась новина — одразу збираємо ще раз (не чекаючи таймера)
+        if not main(): break

@@ -50,6 +50,7 @@ def caption(p):
     e = html.escape
     ph = f". Фото: <a href=\"{p.get('photoUrl') or 'https://t.me/' + (p.get('img_id') or p['id'])}\">{e(p.get('photoBy') or p['src'])}</a>" if p.get('img') and p.get('id') else ''
     c = f"<b>{e(p['title'])}</b>\n\n{e(p['body'])}\n\n<i>Джерело: <a href=\"{p['link']}\">{e(p['src'])}</a>, {p['when']}{ph}</i>"
+    if p.get('site_url'): c += f"\n\n<a href=\"{p['site_url']}\">Читати на Maschtab.com →</a>"  # Юрій 09.12: у кожному пості — посилання на сайт
     return c + ('\n\n' + p['tags'] if p.get('tags') else '')
 RSS = {'pravda.com.ua': 'https://www.pravda.com.ua/rss/', 'censor.net': 'https://assets.censor.net/rss/censor.net/rss_uk_news.xml'}
 def rss_photo(u):
@@ -530,15 +531,21 @@ def source_ok(p, img):
         return ans.startswith('YES')
     except Exception as ex:
         open(LOG + '.err', 'a').write(f"sourcecheck error {p.get('id')} {ex!r}\n"); return True
+def prepare(p, check=True):
+    """Картка для Telegram (JPEG) з перевіркою, що фото відповідає новині. Чисте фото кладе в p['_clean'] (для сайту)."""
+    p.pop('_clean', None); img = card(p)
+    own = not p.get('img_id') or p.get('img_id') == p.get('id')  # Юрій 29.11: фото з самого першоджерела
+    if check and p.get('img') and not p.get('_nocheck') and not photo_matches(p, img) and not (own and source_ok(p, img)):
+        p['img'] = None; p.pop('photoUrl', None); p.pop('photoBy', None); p.pop('_clean', None)
+        img = card(p, False) if best_fallback(p) else render(p)  # Юрій 28.11: try a checked Commons photo before the text card
+    if not p.get('img') and not p.get('_local'): p.pop('_clean', None)  # текстова картка: чистого фото немає
+    return img
 def send(p, chat=None, extra=None):
-    if chat is None and not extra:
+    if chat is None and not extra and not p.pop('_repeat_checked', False):
         rep = is_repeat(p)
         if rep: open(LOG + '.err', 'a').write(f"repeat skipped: {p['title']} ~ {rep}\n"); return {'ok': False, 'description': 'repeat'}
-    bd = uuid.uuid4().hex; parts = []; img = card(p)
-    own = not p.get('img_id') or p.get('img_id') == p.get('id')  # Юрій 29.11: фото з самого першоджерела
-    if chat is None and not extra and p.get('img') and not p.get('_nocheck') and not photo_matches(p, img) and not (own and source_ok(p, img)):
-        p['img'] = None; p.pop('photoUrl', None); p.pop('photoBy', None)
-        img = card(p, False) if best_fallback(p) else render(p)  # Юрій 28.11: try a checked Commons photo before the text card
+    bd = uuid.uuid4().hex; parts = []
+    img = p.pop('_card', None) or prepare(p, check=chat is None and not extra)
     fields = [('chat_id', chat or CH), ('caption', (extra or {}).get('prefix', '') + caption(p)), ('parse_mode', 'HTML')] + [(k, v) for k, v in (extra or {}).items() if k not in ('prefix', '_token')]
     for k, v in fields:
         parts.append(f'--{bd}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
@@ -548,7 +555,7 @@ def send(p, chat=None, extra=None):
     try: r = json.load(urllib.request.urlopen(req, timeout=60))
     except Exception as ex: r = {'ok': False, 'description': str(ex)}
     if r.get('ok') and chat is None and not extra and p.get('_hash') is not None and p.get('img'): remember_hash(p['_hash'])
-    with open(LOG, 'a') as fh: fh.write(json.dumps({'at': datetime.datetime.utcnow().isoformat(), 'title': p['title'], 'rubric': p.get('rubric'), 'ok': r.get('ok'), 'msg': r.get('result', {}).get('message_id'), 'photo': bool(p.get('img')), 'id': p.get('id'), 'err': r.get('description'), 'chat': chat or (extra or {}).get('chat_id'), 'nosite': bool(p.get('unofficial'))}, ensure_ascii=False) + '\n')
+    with open(LOG, 'a') as fh: fh.write(json.dumps({'at': datetime.datetime.utcnow().isoformat(), 'title': p['title'], 'rubric': p.get('rubric'), 'ok': r.get('ok'), 'msg': r.get('result', {}).get('message_id'), 'photo': bool(p.get('img')), 'id': p.get('id'), 'err': r.get('description'), 'chat': chat or (extra or {}).get('chat_id'), 'nosite': bool(p.get('unofficial')), 'site_id': p.get('site_id')}, ensure_ascii=False) + '\n')
     return r
 # --- Photo card (v2): source photo full-bleed, dark gradient at bottom, "- Maschtab -" above headline (headline zone = 25%) ---
 HASHES = LOG.replace('post_log.jsonl', 'recent_hashes.json')
@@ -585,6 +592,9 @@ def vary(p, photo, fb=None):
 def render_photo(p, photo):
     photo = photo.convert('RGB'); fb = face_box(photo)
     photo, fb = vary(p, photo, fb)
+    try:  # Юрій 09.12: сайт отримує те саме фото, але чисте, без заголовка (кроп під 16:9 робить build.py)
+        cl = photo.copy(); cl.thumbnail((1600, 1600)); cb = io.BytesIO(); cl.save(cb, 'JPEG', quality=88); p['_clean'] = cb.getvalue()
+    except Exception: p.pop('_clean', None)
     W, H, BAND = 1280, 1024, 256; Z = H - BAND
     im = crop_cover(photo, W, H, fb).convert('RGBA')
     ov = Image.new('RGBA', (W, H), (0, 0, 0, 0)); od = ImageDraw.Draw(ov)
@@ -617,8 +627,43 @@ def long_text(x):
     return t + f"\n\nSEO: {x['seo']}"
 
 
+SITE_FIRST = os.environ.get('MASCHTAB_SITE_FIRST') == '1'  # Юрій 09.12: спочатку сайт, потім Telegram, потім Слово
+SITE_URL = os.environ.get('MASCHTAB_SITE_URL', 'https://maschtab.com').rstrip('/')
+SITE_PUBLIC = os.environ.get('MASCHTAB_SITE_PUBLIC', '/opt/maschtab-site/public')
+SITE_WAIT = int(os.environ.get('MASCHTAB_SITE_WAIT', '150'))  # скільки секунд чекати, поки сайт збере сторінку
+
+
+def wait_page(sid):
+    """Чекає, поки build.py запише /news/<sid>/index.html. True — сторінка вже на сайті."""
+    f = os.path.join(SITE_PUBLIC, 'news', str(sid), 'index.html'); t0 = time.time()
+    while time.time() - t0 < SITE_WAIT:
+        if os.path.exists(f): return True
+        time.sleep(3)
+    return False
+
+
+def publish_site_first(p):
+    """Новий порядок: сховище -> сайт -> Telegram (з посиланням на сайт) -> Слово."""
+    import store
+    rep = is_repeat(p)
+    if rep: open(LOG + '.err', 'a').write(f"repeat skipped: {p['title']} ~ {rep}\n"); return {'ok': False, 'description': 'repeat'}
+    img = prepare(p)
+    sid = store.add(p, p.get('_clean'))
+    p['site_id'] = sid; p['site_url'] = f'{SITE_URL}/news/{sid}/'
+    ready = wait_page(sid)
+    print('  site', sid, 'ready' if ready else f'not ready after {SITE_WAIT}s', flush=True)
+    if not ready: open(LOG + '.err', 'a').write(f"site page not ready {sid} {p['title'][:60]}\n")
+    p['_card'] = img; p['_repeat_checked'] = True
+    r = send(p); print(r.get('ok'), p['title'], flush=True)
+    try: store.mark(sid, tg_msg=r.get('result', {}).get('message_id'), tg_err=None if r.get('ok') else str(r.get('description'))[:300])
+    except Exception as ex: open(LOG + '.err', 'a').write(f"store mark {sid} {ex!r}\n")
+    # TODO «Слово»: коли буде API і токен бота — відправка тут, результат у store.mark(sid, slovo_id=..., slovo_err=...)
+    return r
+
+
 def publish(p):
     """TG-пост, одразу за ним довга версія і EN для сайту (@maschtab_site). Повертає відповідь sendPhoto."""
+    if SITE_FIRST and not p.get('unofficial'): return publish_site_first(p)  # неофіційні — як і раніше, лише Telegram
     r = send(p); print(r.get('ok'), p['title'], flush=True)
     if p.get('unofficial'): return r  # Юрій 29.11: пости з неофіційних каналів на сайт не дублюємо
     if r.get('ok') and p.get('long'):  # Юрій 28.11: одразу за постом у TG — довга версія для сайту
