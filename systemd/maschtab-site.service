@@ -1,0 +1,12 @@
+[Unit]
+Description=Maschtab.com: оновлення сайту з @maschtabua
+[Service]
+Type=oneshot
+User=maschtabsite
+WorkingDirectory=/opt/maschtab-site
+Environment=MASCHTAB_DIR=/opt/maschtab
+Environment=MASCHTAB_LONG_CHANNEL=maschtab_site
+# ключ Claude API (ANTHROPIC_API_KEY) і MASCHTAB_SITE_MODEL — у цьому файлі; без ключа сайт працює з короткими версіями
+EnvironmentFile=-/etc/maschtab.env
+ExecStart=/opt/maschtab-site/venv/bin/python /opt/maschtab-site/build.py
+TimeoutStartSec=600

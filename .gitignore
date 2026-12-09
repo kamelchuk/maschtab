@@ -1,0 +1,14 @@
+# runtime state — lives on the server, not in git
+*.jsonl
+*.log
+*.err
+engine/seen_ids.json
+engine/polls.json
+engine/pending.json
+engine/recent_hashes.json
+site/data/
+site/public/
+venv/
+__pycache__/
+*.env
+.env*

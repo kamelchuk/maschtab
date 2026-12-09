@@ -1,0 +1,6 @@
+[Unit]
+Description=MASCHTAB пропозиції опитувань о 19:40 за Києвом
+[Timer]
+OnCalendar=*-*-* 19:40:00 Europe/Kyiv
+[Install]
+WantedBy=timers.target

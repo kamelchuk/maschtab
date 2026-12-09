@@ -1,0 +1,8 @@
+[Unit]
+Description=MASCHTAB 8 пропозицій опитувань (Юрій обирає 4)
+[Service]
+Type=oneshot
+User=maschtab
+WorkingDirectory=/opt/maschtab
+EnvironmentFile=/etc/maschtab.env
+ExecStart=/opt/maschtab/venv/bin/python /opt/maschtab/engine.py polls8

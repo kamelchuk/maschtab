@@ -1,0 +1,13 @@
+[Unit]
+Description=MASCHTAB Крістофер (погодження, опитування, «В Масштаб»)
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=maschtab
+WorkingDirectory=/opt/maschtab
+EnvironmentFile=/etc/maschtab.env
+ExecStart=/opt/maschtab/venv/bin/python /opt/maschtab/kristofer.py run
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target

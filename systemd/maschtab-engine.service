@@ -1,0 +1,13 @@
+[Unit]
+Description=MASCHTAB engine: новини кожні 3 хв (Claude API)
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=maschtab
+WorkingDirectory=/opt/maschtab
+EnvironmentFile=/etc/maschtab.env
+ExecStart=/opt/maschtab/venv/bin/python /opt/maschtab/engine.py run
+Restart=always
+RestartSec=30
+[Install]
+WantedBy=multi-user.target

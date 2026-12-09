@@ -1,0 +1,8 @@
+[Unit]
+Description=MASCHTAB пропозиції опитувань (14:05)
+[Service]
+Type=oneshot
+User=maschtab
+WorkingDirectory=/opt/maschtab
+EnvironmentFile=/etc/maschtab.env
+ExecStart=/opt/maschtab/venv/bin/python /opt/maschtab/engine.py polls 14:05

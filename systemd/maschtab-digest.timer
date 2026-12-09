@@ -1,0 +1,6 @@
+[Unit]
+Description=MASCHTAB дайджест о 08:00, 14:00, 20:00 за Києвом
+[Timer]
+OnCalendar=*-*-* 08,14,20:00:00 Europe/Kyiv
+[Install]
+WantedBy=timers.target
