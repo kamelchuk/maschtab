@@ -1,0 +1,8 @@
+[Unit]
+Description=MASCHTAB щоденна вибіркова перевірка 5 новин редактором
+[Service]
+Type=oneshot
+User=maschtab
+WorkingDirectory=/opt/maschtab
+EnvironmentFile=/etc/maschtab.env
+ExecStart=/opt/maschtab/venv/bin/python /opt/maschtab/review.py sample
