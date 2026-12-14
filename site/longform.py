@@ -5,15 +5,26 @@ Telegram-канал лишається з короткою версією. Ту�
   2) сайти, що блокують ботів (403, Cloudflare-перевірка), НЕ обходимо — тоді працюємо з тим, що є;
   3) якщо матеріалу замало (< MIN_CHARS), лишаємо коротку версію;
   4) Claude пише рерайт лише з фактів джерела, без вигадок, з атрибуцією.
-Env: ANTHROPIC_API_KEY, MASCHTAB_SITE_MODEL (за замовчуванням claude-opus-5-5), MASCHTAB_LONG_PER_RUN.
+Env: ANTHROPIC_API_KEY, MASCHTAB_SITE_MODEL (за замовчуванням claude-haiku-5-5), MASCHTAB_LONG_PER_RUN (за замовчуванням 0 — вимкнено),
+     MASCHTAB_SITE_DAILY_USD (окремий денний ліміт довгих версій), MASCHTAB_DAILY_USD (спільний ліміт з рушієм).
+Облік: кожен виклик пишеться в data/usage_log.jsonl; рушій (engine/llm.py) враховує цей файл у своєму денному ліміті,
+а тут перед кожним викликом перевіряємо і свій ліміт, і спільний (рушій + сайт).
 """
-import os, re, html, json, urllib.request
+import os, re, html, json, datetime, urllib.request
 from typing import List
 from pydantic import BaseModel, Field
 
-MODEL = os.environ.get('MASCHTAB_SITE_MODEL', 'claude-opus-5-5')
-PER_RUN = int(os.environ.get('MASCHTAB_LONG_PER_RUN', '6'))
+# Довгі версії зараз пише рушій (Haiku). Тут виклики моделі вмикаються лише явно через env, щоб випадково не писати Opus-ом
+MODEL = os.environ.get('MASCHTAB_SITE_MODEL', 'claude-haiku-5-5')
+PER_RUN = int(os.environ.get('MASCHTAB_LONG_PER_RUN', '0'))
 MIN_CHARS = 350
+SITE_LIMIT = float(os.environ.get('MASCHTAB_SITE_DAILY_USD', '1.5'))  # $ за добу (UTC) на довгі версії
+TOTAL_LIMIT = float(os.environ.get('MASCHTAB_DAILY_USD', '6.5'))      # спільний ліміт рушій + сайт
+SITE_USAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'usage_log.jsonl')
+ENGINE_USAGE = os.path.join(os.environ.get('MASCHTAB_DIR', '/opt/maschtab'), 'usage_log.jsonl')
+# $ за мільйон токенів (input, output); невідома модель (напр. серверний fallback) рахується за дорожчою ціною
+PRICE = {'claude-opus-5-5': (4.0, 20.0), 'claude-sonnet-5-5': (2.0, 10.0), 'claude-haiku-5-5': (0.10, 0.50)}
+PRICE_DEFAULT = (5.0, 25.0)
 UA = 'Mozilla/5.0 (compatible; MaschtabSiteBuilder/1.0; +https://maschtab.com/pro-nas/)'
 SKIP_HOSTS = ('suspilne.media', 'president.gov.ua', 'censor.net', 'espreso.tv', 'sud.ua', 'epravda.com.ua', 'mfa.gov.ua', 'dsns.gov.ua', 'mvs.gov.ua',  # 403 з сервера (перевірка 28.11)
               'youtube.com', 'youtu.be', 'x.com', 'twitter.com', 'facebook.com', 'instagram.com', 'tiktok.com')
@@ -87,6 +98,40 @@ def gather(p):
     return src if len(src) - len(parts[0]) >= MIN_CHARS else ''
 
 
+def _spent(path, day):
+    s = 0.0
+    try:
+        for l in open(path):
+            try: r = json.loads(l)
+            except ValueError: continue
+            if r.get('at', '').startswith(day): s += r.get('usd', 0)
+    except (FileNotFoundError, PermissionError): pass
+    return s
+
+
+def spent_today():
+    """(витрати сайту, витрати рушія) за поточну добу UTC."""
+    day = datetime.datetime.utcnow().strftime('%Y-%m-%d')
+    return _spent(SITE_USAGE, day), _spent(ENGINE_USAGE, day)
+
+
+def budget_left():
+    site, engine = spent_today()
+    return min(SITE_LIMIT - site, TOTAL_LIMIT - site - engine)
+
+
+def _log_usage(model, usage, pid):
+    i = (usage.input_tokens or 0) + (getattr(usage, 'cache_creation_input_tokens', 0) or 0) * 1.25
+    cr = getattr(usage, 'cache_read_input_tokens', 0) or 0
+    pin, pout = PRICE.get(model, PRICE_DEFAULT)
+    usd = (i * pin + cr * pin * 0.1 + (usage.output_tokens or 0) * pout) / 1e6
+    os.makedirs(os.path.dirname(SITE_USAGE), exist_ok=True)
+    with open(SITE_USAGE, 'a') as f:
+        f.write(json.dumps({'at': datetime.datetime.utcnow().isoformat(), 'model': model, 'tag': f'site_long:{pid}',
+                            'in': usage.input_tokens, 'out': usage.output_tokens, 'usd': round(usd, 5)}) + '\n')
+    return usd
+
+
 _client = None
 
 
@@ -100,6 +145,8 @@ def write(p, src):
         r = _client.messages.parse(**kw)
     else:
         r = _client.beta.messages.parse(betas=['server-side-fallback-2026-07-01'], fallbacks='default', **kw)
+    try: _log_usage(r.model, r.usage, p.get('id'))
+    except OSError as ex: print('usage log fail:', ex)
     if r.stop_reason == 'refusal' or r.parsed_output is None: return None
     out = r.parsed_output.model_dump()
     if not (2 <= len(out['paragraphs']) <= 8): return None
@@ -117,6 +164,11 @@ def enrich(posts, log=print):
         if done >= PER_RUN: break
         if p['ts'] < time.time() - 36 * 3600: continue  # архів не переписуємо
         if p.get('long') or p.get('long_tried'): continue
+        left = budget_left()
+        if left <= 0:  # пост лишається з короткою версією; спробуємо в наступні запуски, коли почнеться нова доба
+            site, engine = spent_today()
+            log(f"long budget: сайт ${site:.2f}/{SITE_LIMIT}, разом ${site + engine:.2f}/{TOTAL_LIMIT} — пауза до нової доби UTC")
+            break
         p['long_tried'] = True; done += 1
         try:
             src = gather(p)
