@@ -22,6 +22,12 @@ SCHEMA = '''create table if not exists news(
   slovo_id text,          -- id поста на платформі «Слово» (коли з'явиться API)
   slovo_err text,
   updated real)'''
+SUMMARY_SCHEMA = '''create table if not exists summaries(
+  day text primary key,   -- дата за Києвом, YYYY-MM-DD
+  data text not null,     -- JSON: title, intro, items [{id, line}]
+  status text not null,   -- draft | published | rejected
+  tg_msg integer,
+  created real, published real)'''
 
 
 def connect(ro=False):
@@ -29,7 +35,7 @@ def connect(ro=False):
         return sqlite3.connect(f'file:{DB}?mode=ro', uri=True, timeout=10)
     os.makedirs(IMG, exist_ok=True)
     c = sqlite3.connect(DB, timeout=10, isolation_level=None)  # autocommit; транзакції явні
-    c.execute(SCHEMA)
+    c.execute(SCHEMA); c.execute(SUMMARY_SCHEMA)
     return c
 
 
@@ -144,3 +150,38 @@ def correct(nid, fields, note, who):
         d['modified'] = now
         d['review'] = {'status': 'fixed', 'who': who, 'at': now}
     return _patch(nid, fn)
+
+
+# ---------- підсумки дня (Юрій 10.12, пункт 3 плану) ----------
+
+def day_items(start, end):
+    """Новини сховища з start по end (unix), найстаріші першими."""
+    if not os.path.exists(DB): return []
+    c = connect(True)
+    try: rows = c.execute('select id, ts, data from news where ts >= ? and ts < ? order by ts', (start, end)).fetchall()
+    finally: c.close()
+    out = []
+    for nid, ts, data in rows:
+        d = json.loads(data); d.update({'sid': nid, 'ts': ts}); out.append(d)
+    return out
+
+
+def summary_save(day, data, status='draft', tg_msg=None):
+    c = connect(); now = time.time()
+    try:
+        c.execute('insert into summaries(day, data, status, tg_msg, created, published) values (?,?,?,?,?,?) '
+                  'on conflict(day) do update set data=excluded.data, status=excluded.status, tg_msg=coalesce(excluded.tg_msg, summaries.tg_msg), '
+                  'published=case when excluded.status=\'published\' then ? else summaries.published end',
+                  (day, json.dumps(data, ensure_ascii=False), status, tg_msg, now, now if status == 'published' else None, now))
+    finally: c.close()
+    _chmod(DB)
+
+
+def summary_get(day):
+    if not os.path.exists(DB): return None
+    c = connect(True)
+    try: row = c.execute('select data, status, tg_msg from summaries where day=?', (day,)).fetchone()
+    except sqlite3.OperationalError: return None
+    finally: c.close()
+    if not row: return None
+    d = json.loads(row[0]); d.update({'day': day, 'status': row[1], 'tg_msg': row[2]}); return d
