@@ -1,0 +1,7 @@
+[Unit]
+Description=MASCHTAB вибіркова перевірка о 10:00 за Києвом
+[Timer]
+OnCalendar=*-*-* 10:00:00 Europe/Kyiv
+Persistent=true
+[Install]
+WantedBy=timers.target
