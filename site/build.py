@@ -31,9 +31,21 @@ MONTHS = ['січня', 'лютого', 'березня', 'квітня', 'тр�
 DAYS = ['Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота', 'Неділя']
 MONTHS_NOM = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень']
 e = html.escape
+
+
+def eu(u):
+    """Посилання з тексту джерела: лише http(s), інакше «#» (без javascript: тощо)."""
+    return e(u) if re.match(r'https?://', u or '', re.I) else '#'
+
+
+def ldj(obj):
+    """JSON-LD у <script>: екрануємо <, >, & щоб заголовок не міг закрити тег."""
+    return json.dumps(obj, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+
+
 OFFLINE = os.environ.get('MASCHTAB_OFFLINE') == '1'  # лише перебудова з наявних даних, без мережі (для перевірок)
 FULL = '--full' in sys.argv  # перебудувати всі сторінки, навіть незмінні
-TPL = 'a2'  # версія шаблонів: змініть, щоб перебудувати всі сторінки новин після зміни дизайну
+TPL = 'a3'  # версія шаблонів: змініть, щоб перебудувати всі сторінки новин після зміни дизайну
 PER_PAGE = 100  # новин на сторінці «Ще новини» (стрічка, рубрики)
 MAX_PAGES = 20  # скільки сторінок пагінації; далі — архів за датами
 FROZEN_DAYS = 14  # новини старші за це не перевіряються щоразу: їхні сторінки вже зібрані
@@ -464,7 +476,7 @@ def home(posts):
     b += f'''</div><a class="promo" href="https://t.me/{CHANNEL}" rel="noopener"><b>Масштаб у Telegram</b><span>Новини щохвилини, дайджест «Найважливіше» о 08:00, 14:00 і 20:00, опитування двічі на день</span><span class="cta">@{CHANNEL}</span></a>
 <div class="home"><div style="min-width:0"><section class="lead"><article><a href="{url(lead)}"><div class="fig">{img(lead)}</div>
 <div class="kicker{" red" if lead["rubric"] == "Війна" else ""}" style="margin-top:12px">{e(lead["rubric"])}</div><h1>{e(lead["title"])}</h1></a><p>{e(lede(lead["body"]))}</p>
-<div class="srcline">Рерайт за матеріалами: <a href="{e(lead["link"])}" rel="noopener nofollow" target="_blank">{e(lead["src"])}</a> · {hm(lead["ts"])}</div></article>
+<div class="srcline">Рерайт за матеріалами: <a href="{eu(lead["link"])}" rel="noopener nofollow" target="_blank">{e(lead["src"])}</a> · {hm(lead["ts"])}</div></article>
 <div class="side-leads">{"".join(f'<article class="mini"><a href="{url(p)}">{img(p, True, "img sq")}</a><div><div class="kicker">{e(p["rubric"])}</div><h3><a href="{url(p)}">{e(p["title"])}</a></h3></div></article>' for p in minis)}</div></section>'''
     for r, slug, *_ in RUBRICS:
         if r == 'Офіційно': continue
@@ -499,13 +511,13 @@ ORG = {'@type': 'NewsMediaOrganization', 'name': 'Maschtab', 'url': f'{SITE}/', 
 def news_ld(p, headline, desc, lang, canon, ts):
     """Розмітка NewsArticle для Google: автор — редакція, редакторка — людина, дата зміни після виправлень."""
     mod = max(ts, p.get('modified') or 0)
-    return json.dumps({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': headline[:110], 'description': desc,
+    return ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': headline[:110], 'description': desc,
                        'datePublished': kyiv(ts).isoformat(), 'dateModified': kyiv(mod).isoformat(),
                        'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
                        'image': [f'{SITE}/img/{p["id"]}.jpg' if has_img(p) else f'{SITE}/og.png'],
                        'author': {'@type': 'Organization', 'name': 'Редакція Maschtab' if lang == 'uk' else 'Maschtab newsroom', 'url': f'{SITE}/redaktsiya/'},
                        'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'},
-                       'publisher': ORG, 'isBasedOn': p['link'], 'inLanguage': lang}, ensure_ascii=False)
+                       'publisher': ORG, 'isBasedOn': p['link'], 'inLanguage': lang})
 
 
 def site_ld():
@@ -517,7 +529,7 @@ def site_ld():
                        'ownershipFundingInfo': f'{SITE}/redaktsiya/#vlasnyk'})
     web = {'@context': 'https://schema.org', '@type': 'WebSite', 'name': 'Maschtab', 'url': f'{SITE}/', 'inLanguage': 'uk',
            'potentialAction': {'@type': 'SearchAction', 'target': f'{SITE}/poshuk/?q={{search_term_string}}', 'query-input': 'required name=search_term_string'}}
-    return ''.join(f'<script type="application/ld+json">{json.dumps(x, ensure_ascii=False)}</script>' for x in (org, web))
+    return ''.join(f'<script type="application/ld+json">{ldj(x)}</script>' for x in (org, web))
 
 
 def corrections_html(p, en=False):
@@ -539,7 +551,7 @@ def article(p, posts, rel=None):
     photo = ''
     if p.get('kind') == 'photo':
         by, link = (p['alt_by'], p['alt_link']) if p.get('alt_by') else (p['photo_by'], p['photo_link'])
-        cap = f'Фото: <a href="{e(link)}" rel="noopener nofollow" target="_blank">{e(by)}</a>' if by else 'Ілюстрація: Maschtab'
+        cap = f'Фото: <a href="{eu(link)}" rel="noopener nofollow" target="_blank">{e(by)}</a>' if by else 'Ілюстрація: Maschtab'
         photo = f'<div class="fig" style="margin-top:16px">{img(p)}</div><div class="caption">{cap}</div>'
     tg = f'https://t.me/{CHANNEL}/{p["tg"]}' if p.get('tg') else (f'https://t.me/{CHANNEL}' if p.get('store') else f'https://t.me/{CHANNEL}/{p["id"]}')
     share = f'https://t.me/share/url?url={SITE}{url(p)}'
@@ -551,7 +563,7 @@ def article(p, posts, rel=None):
 <div class="art-meta"><span class="byline" style="margin:0">{who(r)}</span><span class="mono">{dmy(p["ts"])}</span>{upd}
 <span class="share"><a href="{share}" rel="noopener" target="_blank">Поділитися в TG</a><a href="{tg}" rel="noopener" target="_blank">Пост у каналі</a></span></div>
 {photo}<div class="body" style="margin-top:18px">{tldr}{"".join(f"<p>{e(x)}</p>" for x in paras)}
-<div class="sources"><h4>Джерело</h4><ol><li><a href="{e(p["link"])}" rel="noopener nofollow" target="_blank">{e(p["src"])}</a>, {dmy(p["ts"])}</li>{f'<li><a href="{e(p["article_url"])}" rel="noopener nofollow" target="_blank">Повний текст першоджерела</a></li>' if L and p.get("article_url") else ''}</ol>
+<div class="sources"><h4>Джерело</h4><ol><li><a href="{eu(p["link"])}" rel="noopener nofollow" target="_blank">{e(p["src"])}</a>, {dmy(p["ts"])}</li>{f'<li><a href="{eu(p["article_url"])}" rel="noopener nofollow" target="_blank">Повний текст першоджерела</a></li>' if L and p.get("article_url") else ''}</ol>
 <div class="check"><span>✓ рерайт, не копія</span><span>✓ посилання на першоджерело</span></div></div>{corrections_html(p)}
 {f'<div class="block"><div class="block-head"><h2>Читайте також</h2></div><div class="cards">{"".join(card(q) for q in rel)}</div></div>' if rel else ''}
 </div></article>{rail(posts, p, live=True)}</div></div></main><script type="application/ld+json">{ld}</script>'''
@@ -657,10 +669,10 @@ def summary_page(S, posts, prev=None, nxt=None):
         return f'<li><a href="/news/{x["id"]}/">{e(x["line"])}</a>{tag}</li>'
     li = ''.join(one(x) for x in S['items'])
     canon = summary_url(S['day']); ts = S.get('published') or time.time()
-    ld = json.dumps({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': S['title'][:110], 'description': S['intro'][:300],
+    ld = ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': S['title'][:110], 'description': S['intro'][:300],
                      'datePublished': kyiv(ts).isoformat(), 'dateModified': kyiv(ts).isoformat(), 'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
                      'image': [f'{SITE}/og.png'], 'author': {'@type': 'Organization', 'name': 'Редакція Maschtab', 'url': f'{SITE}/redaktsiya/'},
-                     'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'}, 'publisher': ORG, 'inLanguage': 'uk'}, ensure_ascii=False)
+                     'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'}, 'publisher': ORG, 'inLanguage': 'uk'})
     nav = (f'<nav class="pager daynav">{f"<a class=nav href={summary_url(prev)} rel=prev>← {day_title(prev)}</a>" if prev else "<span></span>"}'
            f'<a class=nav href="/pidsumky/">Усі підсумки</a>{f"<a class=nav href={summary_url(nxt)} rel=next>{day_title(nxt)} →</a>" if nxt else "<span></span>"}</nav>')
     b = (f'<main><div class="wrap"><div class="article"><article style="min-width:0"><div class="crumbs"><a href="/">Головна</a> / <a href="/pidsumky/">Підсумки дня</a></div>'
@@ -904,7 +916,7 @@ def en_home(items):
     b += f'''</div>
 <div class="home"><div style="min-width:0"><section class="lead"><article><a href="{en_url(lead)}"><div class="fig">{en_img(lead)}</div>
 <div class="kicker{" red" if lead["rubric"] == "Війна" else ""}" style="margin-top:12px">{e(RUB_EN.get(lead["rubric"], ""))}</div><h1>{e(L["title"])}</h1></a><p>{e(L["lede"])}</p>
-<div class="srcline">Based on reporting by <a href="{e(lead["link"])}" rel="noopener nofollow" target="_blank">{e(src_en(lead["src"]))}</a> · {hm(lead["ts"])}</div></article>
+<div class="srcline">Based on reporting by <a href="{eu(lead["link"])}" rel="noopener nofollow" target="_blank">{e(src_en(lead["src"]))}</a> · {hm(lead["ts"])}</div></article>
 <div class="side-leads">{"".join(f'<article class="mini"><a href="{en_url(p)}">{en_img(p, True, "img sq")}</a><div><div class="kicker">{e(RUB_EN.get(p["rubric"], ""))}</div><h3><a href="{en_url(p)}">{e(p["en"]["title"])}</a></h3></div></article>' for p in minis)}</div></section>'''
     for r, slug, *_ in RUBRICS:
         if r == 'Офіційно': continue
@@ -925,7 +937,7 @@ def en_article(p, items, rel=None):
     photo = ''
     if p.get('kind') == 'photo':
         by, link = (p['alt_by'], p['alt_link']) if p.get('alt_by') else (p['photo_by'], p['photo_link'])
-        cap = f'Photo: <a href="{e(link)}" rel="noopener nofollow" target="_blank">{e(by)}</a>' if by else 'Illustration: Maschtab'
+        cap = f'Photo: <a href="{eu(link)}" rel="noopener nofollow" target="_blank">{e(by)}</a>' if by else 'Illustration: Maschtab'
         photo = f'<div class="fig" style="margin-top:16px">{en_img(p)}</div><div class="caption">{cap}</div>'
     tl = '<div class="tldr"><b>KEY POINTS</b><ul>' + ''.join(f'<li>{e(x)}</li>' for x in E['bullets']) + '</ul></div>' if E['bullets'] else ''
     if rel is None: rel = [q for q in items if q['id'] != p['id']][:3]
@@ -937,7 +949,7 @@ def en_article(p, items, rel=None):
 <div class="art-meta"><span class="who"><span class="ai">AI</span> rewrite with a link to the source</span><span class="mono">{en_dt(p["ts"])}</span>{upd}
 <span class="share"><a href="{url(p)}">Українською</a></span></div>
 {photo}<div class="body" style="margin-top:18px">{tl}{"".join(f"<p>{e(x)}</p>" for x in E["paragraphs"])}
-<div class="sources"><h4>Source</h4><ol><li><a href="{e(p["link"])}" rel="noopener nofollow" target="_blank">{e(src_en(p["src"]))}</a>, {en_dt(p["ts"])}</li></ol>
+<div class="sources"><h4>Source</h4><ol><li><a href="{eu(p["link"])}" rel="noopener nofollow" target="_blank">{e(src_en(p["src"]))}</a>, {en_dt(p["ts"])}</li></ol>
 <div class="check"><span>✓ rewrite, not a copy</span><span>✓ link to the original source</span></div></div>{corrections_html(p, True)}
 {f'<div class="block"><div class="block-head"><h2>More stories</h2></div><div class="cards">{"".join(en_card(q) for q in rel)}</div></div>' if rel else ''}
 </div></article>{en_rail(items, p, live=True)}</div></div></main><script type="application/ld+json">{ld}</script>'''
