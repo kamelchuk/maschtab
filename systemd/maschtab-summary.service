@@ -1,0 +1,8 @@
+[Unit]
+Description=MASCHTAB «Підсумки дня»: чернетка редакторам у бот
+[Service]
+Type=oneshot
+User=maschtab
+WorkingDirectory=/opt/maschtab
+EnvironmentFile=/etc/maschtab.env
+ExecStart=/opt/maschtab/venv/bin/python /opt/maschtab/summary.py make

@@ -45,10 +45,15 @@ def ldj(obj):
 
 OFFLINE = os.environ.get('MASCHTAB_OFFLINE') == '1'  # лише перебудова з наявних даних, без мережі (для перевірок)
 FULL = '--full' in sys.argv  # перебудувати всі сторінки, навіть незмінні
-TPL = 'a2'  # версія шаблонів: змініть, щоб перебудувати всі сторінки новин після зміни дизайну
+TPL = 'a3'  # версія шаблонів: змініть, щоб перебудувати всі сторінки новин після зміни дизайну
 PER_PAGE = 100  # новин на сторінці «Ще новини» (стрічка, рубрики)
 MAX_PAGES = 20  # скільки сторінок пагінації; далі — архів за датами
 FROZEN_DAYS = 14  # новини старші за це не перевіряються щоразу: їхні сторінки вже зібрані
+GA_ID = os.environ.get('MASCHTAB_GA_ID', 'G-MB594XNJ6N')  # Google Analytics 4, потік «Масштаб — сайт» (10.12); порожньо — вимкнено
+GA = (f'<script async src="https://www.googletagmanager.com/gtag/js?id={GA_ID}"></script><script>window.dataLayer=window.dataLayer||[];'
+      f'function gtag(){{dataLayer.push(arguments)}}gtag("js",new Date());gtag("config","{GA_ID}");</script>') if GA_ID else ''
+EDITOR = os.environ.get('MASCHTAB_EDITOR', 'Юлія Бондар')  # головна редакторка (Юрій 10.12)
+EN_DELAY = int(os.environ.get('MASCHTAB_EN_DELAY_MIN', '7')) * 60  # Юрій 10.12: EN виходить через кілька хвилин після UA, а не однією пачкою
 
 
 def get(url, tries=3):
@@ -289,10 +294,23 @@ def store_posts():
         if links: p['article_url'] = links[0]
         L = d.get('long')
         if L: p['long'] = {'lede': L['lede'], 'bullets': L['bullets'][:3], 'paragraphs': L['paragraphs'], 'seo_description': L.get('seo') or L['lede'][:160], 'model': 'engine'}
+        if d.get('modified'): p['modified'] = d['modified']; p['corrections'] = d.get('corrections', [])
         E = d.get('en')
         if E: p['en'] = {'title': E['headline'], 'lede': E['lede'], 'bullets': E.get('points', [])[:3], 'paragraphs': E['paragraphs'], 'seo_description': E.get('seo') or E['lede'][:160]}
         out.append(p)
     return out
+
+
+def store_summaries():
+    """Опубліковані «Підсумки дня» зі сховища: [{day, title, intro, items, published}], новіші першими."""
+    if not STORE or not os.path.exists(STORE): return []
+    import sqlite3
+    try:
+        c = sqlite3.connect(f'file:{STORE}?mode=ro', uri=True, timeout=10)
+        try: rows = c.execute("select day, data, published from summaries where status='published' order by day desc").fetchall()
+        finally: c.close()
+    except Exception as ex: print('summaries read skip', ex); return []
+    return [dict(json.loads(d), day=k, published=pub) for k, d, pub in rows]
 
 
 def store_image(p):
@@ -400,24 +418,24 @@ def page(title, body, desc='', canon='/', og_img=None, active=None, ogtype='webs
     now = datetime.datetime.now(KYIV)
     og = f'<meta property="og:image" content="{SITE}{og_img}">' if og_img else f'<meta property="og:image" content="{SITE}/og.png">'
     return f'''<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(title)}</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{SITE}{canon}">{head}
+<title>{e(title)}</title><meta name="description" content="{e(desc)}"><meta name="robots" content="max-image-preview:large"><link rel="canonical" href="{SITE}{canon}">{head}
 <meta property="og:type" content="{ogtype}"><meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:url" content="{SITE}{canon}">{og}
 <meta property="og:site_name" content="Maschtab"><meta name="twitter:card" content="summary_large_image">
 <link rel="alternate" type="application/rss+xml" title="Maschtab" href="/rss.xml"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
-<link rel="stylesheet" href="/site.css?v={ASSET_V}"></head><body>
+<link rel="stylesheet" href="/site.css?v={ASSET_V}">{GA}</head><body>
 <header class="top"><div class="wrap">
 <div class="utility"><span class="mono" id="today">{DAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]} {now.year}</span><span class="mono" id="fx"></span>
 <span class="sp"><a class="send" href="/nadislaty-novynu/">Надіслати новину</a><a href="https://t.me/{CHANNEL}" rel="noopener">Telegram</a><span class="lang"><b>UA</b><a href="/en/">EN</a></span></span></div>
 <div class="brand"><a href="/"><div class="logo">MASCHTAB<span>.</span></div><div class="scale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><em>1 : 1 УКРАЇНА</em></div></a>
 <div class="actions"><a class="btn icon" href="/poshuk/" aria-label="Пошук">{SEARCH_ICON}<span>Пошук</span></a><a class="btn" href="/strichka/">Уся стрічка</a><a class="btn" href="/arkhiv/">Архів</a><a class="btn primary" href="https://t.me/{CHANNEL}" rel="noopener">Підписатися</a></div></div>
-<nav class="sections" aria-label="Розділи"><a href="/" class="{"on" if active == "home" else ""}">Головне</a>{nav}</nav>
+<nav class="sections" aria-label="Розділи"><a href="/" class="{"on" if active == "home" else ""}">Головне</a><a href="/pidsumky/" class="{"on" if active == "summary" else ""}">Підсумки дня</a>{nav}</nav>
 </div></header>
 {body}
 <footer><div class="wrap">
-<div><h4>MASCHTAB.</h4><p>Новини України і світу. Масштабно і перевірено.</p><p>Тексти готують AI-автори як рерайт з обов'язковим посиланням на першоджерело. Перевіряє AI-редактор, погоджує людина.</p></div>
+<div><h4>MASCHTAB.</h4><p>Новини України і світу. Масштабно і перевірено.</p><p>Тексти готують AI-автори як рерайт з обов'язковим посиланням на першоджерело. Перевіряє AI-редактор, погоджує людина. Головна редакторка — {e(EDITOR)}.</p></div>
 <div><h4>Розділи</h4><p>{" · ".join(f'<a href="/{s}/">{n}</a>' for n, s, *_ in RUBRICS)}</p></div>
-<div><h4>Редакція</h4><p><a href="/pro-nas/">Про нас і як ми працюємо з AI</a></p><p><a href="/pro-nas/#polityka">Редакційна політика</a></p><p><a href="/arkhiv/">Архів новин</a> · <a href="/poshuk/">Пошук</a></p></div>
+<div><h4>Редакція</h4><p><a href="/redaktsiya/">Редакція і контакти</a> · <a href="/pro-nas/">Про нас</a></p><p><a href="/yak-my-pratsiuiemo/">Як ми працюємо з AI</a> · <a href="/yak-my-pratsiuiemo/#vypravlennia">Виправлення</a></p><p><a href="/arkhiv/">Архів новин</a> · <a href="/poshuk/">Пошук</a></p></div>
 <div><h4>Ми в мережах</h4><p><a href="https://t.me/{CHANNEL}">Telegram @{CHANNEL}</a></p><p><a href="/rss.xml">RSS</a></p><p>© {now.year} Maschtab</p></div>
 </div></footer>
 <script src="/site.js?v={ASSET_V}" defer></script></body></html>'''
@@ -484,6 +502,44 @@ def rail(posts, cur=None, live=False):
 <div{R}>{latest_box(posts, cur)}</div></aside>'''
 
 
+def has_img(p): return p.get('kind') == 'photo' or os.path.exists(os.path.join(OUT, 'img', f"{p['id']}.jpg"))
+
+
+ORG = {'@type': 'NewsMediaOrganization', 'name': 'Maschtab', 'url': f'{SITE}/', 'logo': {'@type': 'ImageObject', 'url': f'{SITE}/og.png'}}
+
+
+def news_ld(p, headline, desc, lang, canon, ts):
+    """Розмітка NewsArticle для Google: автор — редакція, редакторка — людина, дата зміни після виправлень."""
+    mod = max(ts, p.get('modified') or 0)
+    return ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': headline[:110], 'description': desc,
+                       'datePublished': kyiv(ts).isoformat(), 'dateModified': kyiv(mod).isoformat(),
+                       'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
+                       'image': [f'{SITE}/img/{p["id"]}.jpg' if has_img(p) else f'{SITE}/og.png'],
+                       'author': {'@type': 'Organization', 'name': 'Редакція Maschtab' if lang == 'uk' else 'Maschtab newsroom', 'url': f'{SITE}/redaktsiya/'},
+                       'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'},
+                       'publisher': ORG, 'isBasedOn': p['link'], 'inLanguage': lang})
+
+
+def site_ld():
+    """Розмітка організації і сайту на головній: посилання на редакційні політики (прозорість для Google News)."""
+    org = dict(ORG, **{'@context': 'https://schema.org', 'sameAs': [f'https://t.me/{CHANNEL}'],
+                       'publishingPrinciples': f'{SITE}/yak-my-pratsiuiemo/', 'correctionsPolicy': f'{SITE}/yak-my-pratsiuiemo/#vypravlennia',
+                       'ethicsPolicy': f'{SITE}/yak-my-pratsiuiemo/#pryntsypy', 'verificationFactCheckingPolicy': f'{SITE}/yak-my-pratsiuiemo/#perevirka',
+                       'actionableFeedbackPolicy': f'{SITE}/yak-my-pratsiuiemo/#vypravlennia', 'masthead': f'{SITE}/redaktsiya/',
+                       'ownershipFundingInfo': f'{SITE}/redaktsiya/#vlasnyk'})
+    web = {'@context': 'https://schema.org', '@type': 'WebSite', 'name': 'Maschtab', 'url': f'{SITE}/', 'inLanguage': 'uk',
+           'potentialAction': {'@type': 'SearchAction', 'target': f'{SITE}/poshuk/?q={{search_term_string}}', 'query-input': 'required name=search_term_string'}}
+    return ''.join(f'<script type="application/ld+json">{ldj(x)}</script>' for x in (org, web))
+
+
+def corrections_html(p, en=False):
+    cs = p.get('corrections') or []
+    if not cs: return ''
+    h = 'Corrections' if en else 'Виправлення'
+    rows = ''.join(f'<li>{en_dt(c["at"]) if en else dmy(c["at"])}: {e(c["note"])}</li>' for c in cs)
+    return f'<div class="sources"><h4>{h}</h4><ul>{rows}</ul></div>'
+
+
 def article(p, posts, rel=None):
     r = p['rubric']; paras = [x.strip() for x in re.split(r'\n\s*\n|\n', p['body']) if x.strip()]
     L = p.get('long'); tldr = ''; lede_html = ''
@@ -499,20 +555,20 @@ def article(p, posts, rel=None):
         photo = f'<div class="fig" style="margin-top:16px">{img(p)}</div><div class="caption">{cap}</div>'
     tg = f'https://t.me/{CHANNEL}/{p["tg"]}' if p.get('tg') else (f'https://t.me/{CHANNEL}' if p.get('store') else f'https://t.me/{CHANNEL}/{p["id"]}')
     share = f'https://t.me/share/url?url={SITE}{url(p)}'
-    ld = ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': p['title'][:110], 'datePublished': kyiv(p['ts']).isoformat(),
-                     'image': [f'{SITE}/img/{p["id"]}.jpg'] if p.get('kind') else [], 'publisher': {'@type': 'Organization', 'name': 'Maschtab'},
-                     'isBasedOn': p['link'], 'inLanguage': 'uk'})
+    desc = (L or {}).get('seo_description') or lede(p['body'])
+    ld = news_ld(p, p['title'], desc, 'uk', url(p), p['ts'])
+    upd = f'<span class="mono">Оновлено {dmy(p["modified"])}</span>' if p.get('modified') else ''
     b = f'''<main><div class="wrap"><div class="article"><article style="min-width:0">
 <div class="crumbs"><a href="/">Головна</a> / <a href="{rurl(r)}">{e(r)}</a> / <a href="{day_url(dkey(p["ts"]))}">{day_title(dkey(p["ts"]))}</a></div><h1>{e(p["title"])}</h1>{lede_html}
-<div class="art-meta"><span class="byline" style="margin:0">{who(r)}</span><span class="mono">{dmy(p["ts"])}</span>
+<div class="art-meta"><span class="byline" style="margin:0">{who(r)}</span><span class="mono">{dmy(p["ts"])}</span>{upd}
 <span class="share"><a href="{share}" rel="noopener" target="_blank">Поділитися в TG</a><a href="{tg}" rel="noopener" target="_blank">Пост у каналі</a></span></div>
 {photo}<div class="body" style="margin-top:18px">{tldr}{"".join(f"<p>{e(x)}</p>" for x in paras)}
 <div class="sources"><h4>Джерело</h4><ol><li><a href="{eu(p["link"])}" rel="noopener nofollow" target="_blank">{e(p["src"])}</a>, {dmy(p["ts"])}</li>{f'<li><a href="{eu(p["article_url"])}" rel="noopener nofollow" target="_blank">Повний текст першоджерела</a></li>' if L and p.get("article_url") else ''}</ol>
-<div class="check"><span>✓ рерайт, не копія</span><span>✓ посилання на першоджерело</span></div></div>
+<div class="check"><span>✓ рерайт, не копія</span><span>✓ посилання на першоджерело</span></div></div>{corrections_html(p)}
 {f'<div class="block"><div class="block-head"><h2>Читайте також</h2></div><div class="cards">{"".join(card(q) for q in rel)}</div></div>' if rel else ''}
 </div></article>{rail(posts, p, live=True)}</div></div></main><script type="application/ld+json">{ld}</script>'''
-    hl =f'<link rel="alternate" hreflang="uk" href="{SITE}{url(p)}"><link rel="alternate" hreflang="en" href="{SITE}{en_url(p)}">' if p.get('en') else ''
-    return page(f'{p["title"]} | Maschtab', b, (L or {}).get('seo_description') or lede(p['body']), url(p), f'/img/{p["id"]}.jpg' if p.get('kind') else None, r, 'article', hl)
+    hl =f'<link rel="alternate" hreflang="uk" href="{SITE}{url(p)}"><link rel="alternate" hreflang="en" href="{SITE}{en_url(p)}">' if p.get('en_live') else ''
+    return page(f'{p["title"]} | Maschtab', b, desc, url(p), f'/img/{p["id"]}.jpg' if has_img(p) else None, r, 'article', hl)
 
 
 FIRST = 150  # перша сторінка стрічки/рубрики: 30 карток + 120 рядків
@@ -604,6 +660,36 @@ def jump_form(en=False, val=''):
             f'<button class="btn" type="submit">{t[1]}</button></form>')
 
 
+def summary_url(k): return f'/pidsumky/{k}/'
+
+
+def summary_page(S, posts, prev=None, nxt=None):
+    def one(x):
+        tag = f' <small class="mono">{e(x["rubric"])}</small>' if x.get('rubric') else ''
+        return f'<li><a href="/news/{x["id"]}/">{e(x["line"])}</a>{tag}</li>'
+    li = ''.join(one(x) for x in S['items'])
+    canon = summary_url(S['day']); ts = S.get('published') or time.time()
+    ld = ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': S['title'][:110], 'description': S['intro'][:300],
+                     'datePublished': kyiv(ts).isoformat(), 'dateModified': kyiv(ts).isoformat(), 'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
+                     'image': [f'{SITE}/og.png'], 'author': {'@type': 'Organization', 'name': 'Редакція Maschtab', 'url': f'{SITE}/redaktsiya/'},
+                     'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'}, 'publisher': ORG, 'inLanguage': 'uk'})
+    nav = (f'<nav class="pager daynav">{f"<a class=nav href={summary_url(prev)} rel=prev>← {day_title(prev)}</a>" if prev else "<span></span>"}'
+           f'<a class=nav href="/pidsumky/">Усі підсумки</a>{f"<a class=nav href={summary_url(nxt)} rel=next>{day_title(nxt)} →</a>" if nxt else "<span></span>"}</nav>')
+    b = (f'<main><div class="wrap"><div class="article"><article style="min-width:0"><div class="crumbs"><a href="/">Головна</a> / <a href="/pidsumky/">Підсумки дня</a></div>'
+         f'<h1>{e(S["title"])}</h1><p class="lede">{e(S["intro"])}</p>'
+         f'<div class="art-meta"><span class="who"><span class="ai">AI</span> добірка редакції, перевірила {e(S.get("editor") or EDITOR)}</span><span class="mono">{dmy(ts)}</span></div>'
+         f'<div class="body" style="margin-top:18px"><ol>{li}</ol><p>Кожен пункт веде на повну новину з посиланням на першоджерело. <a href="{day_url(S["day"])}">Усі новини за цей день →</a></p></div>{nav}'
+         f'</article>{rail(posts)}</div></div></main><script type="application/ld+json">{ld}</script>')
+    return page(f'{S["title"]} | Maschtab', b, S['intro'][:160], canon, None, 'summary', 'article')
+
+
+def summaries_index(sums, posts):
+    li = ''.join(f'<li><a href="{summary_url(S["day"])}"><b>{e(S["title"])}</b></a><br>{e(S["intro"])}</li>' for S in sums)
+    b = (f'<main><div class="wrap"><div class="article"><article class="body" style="min-width:0"><h1 style="font-family:var(--f-display);margin:22px 0 14px">Підсумки дня</h1>'
+         f'<p>Щовечора — головне за день у 10–15 пунктах. Добірку готує AI з новин сайту, перевіряє редакторка.</p><ul class="sumlist">{li}</ul></article>{rail(posts)}</div></div></main>')
+    return page('Підсумки дня | Maschtab', b, 'Головні новини дня в одному списку: щоденні підсумки Maschtab.', '/pidsumky/', None, 'summary')
+
+
 def archive_index(posts, days):
     b = f'''<main><div class="wrap"><div class="home"><div style="min-width:0"><div class="block" style="margin-top:20px"><div class="block-head"><h2>Архів новин</h2><span class="pgno">{len(posts)} новин з {day_title(min(days))}</span></div>
 <p class="arch-note">Усі новини Maschtab за датами. Оберіть день у календарі або <a href="/poshuk/">знайдіть новину пошуком</a>.</p>{jump_form()}
@@ -662,23 +748,37 @@ def sitemap_files(posts, days, ens, en_days):
     """sitemap.xml — індекс; новини — окремими файлами по місяцях (ліміт Google — 50 000 адрес у файлі)."""
     def lm(ts): return kyiv(ts).strftime('%Y-%m-%dT%H:%M:%S%z')[:-2] + ':' + kyiv(ts).strftime('%z')[-2:]
     files = {}
-    static = ['/', '/strichka/', '/arkhiv/', '/poshuk/', '/pro-nas/', '/en/', '/en/latest/', '/en/archive/'] + [f'/{s}/' for _, s, *_ in RUBRICS]
-    static += [day_url(k) for k in days] + [en_day_url(k) for k in en_days]
+    static = ['/', '/strichka/', '/arkhiv/', '/poshuk/', '/pro-nas/', '/redaktsiya/', '/yak-my-pratsiuiemo/', '/en/', '/en/latest/', '/en/archive/'] + [f'/{s}/' for _, s, *_ in RUBRICS]
+    static += [day_url(k) for k in days] + [en_day_url(k) for k in en_days] + (['/pidsumky/'] + [summary_url(S['day']) for S in SUMS] if SUMS else [])
     files['/sitemaps/pages.xml'] = ''.join(f'<url><loc>{SITE}{u}</loc></url>' for u in static)
     months = {}
     for p in posts:
-        m = kyiv(p['ts']).strftime('%Y-%m'); months.setdefault(m, []).append(f'<url><loc>{SITE}{url(p)}</loc><lastmod>{lm(p["ts"])}</lastmod></url>')
-        if p.get('en'): months[m].append(f'<url><loc>{SITE}{en_url(p)}</loc><lastmod>{lm(p["ts"])}</lastmod></url>')
+        m = kyiv(p['ts']).strftime('%Y-%m'); mod = max(p['ts'], p.get('modified') or 0)
+        months.setdefault(m, []).append(f'<url><loc>{SITE}{url(p)}</loc><lastmod>{lm(mod)}</lastmod></url>')
+    for p in ens:
+        m = kyiv(p['ts']).strftime('%Y-%m'); mod = max(p['ts'], p.get('modified') or 0)
+        months.setdefault(m, []).append(f'<url><loc>{SITE}{en_url(p)}</loc><lastmod>{lm(mod)}</lastmod></url>')
     for m, us in months.items(): files[f'/sitemaps/news-{m}.xml'] = ''.join(us)
     out = {k: f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{v}</urlset>' for k, v in files.items()}
     # Google News: лише новини за останні 48 годин
     cut = time.time() - 172800
     gn = ''.join(f'<url><loc>{SITE}{url(p)}</loc><news:news><news:publication><news:name>Maschtab</news:name><news:language>uk</news:language></news:publication>'
                  f'<news:publication_date>{lm(p["ts"])}</news:publication_date><news:title>{e(p["title"])}</news:title></news:news></url>' for p in posts if p['ts'] > cut)
+    gn += ''.join(f'<url><loc>{SITE}{summary_url(S["day"])}</loc><news:news><news:publication><news:name>Maschtab</news:name><news:language>uk</news:language></news:publication>'
+                  f'<news:publication_date>{lm(S["published"])}</news:publication_date><news:title>{e(S["title"])}</news:title></news:news></url>' for S in SUMS if (S.get('published') or 0) > cut)
     out['/sitemaps/google-news.xml'] = f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">{gn}</urlset>'
+    gn_en = ''.join(f'<url><loc>{SITE}{en_url(p)}</loc><news:news><news:publication><news:name>Maschtab</news:name><news:language>en</news:language></news:publication>'
+                    f'<news:publication_date>{lm(p["ts"])}</news:publication_date><news:title>{e(p["en"]["title"])}</news:title></news:news></url>' for p in ens if p['ts'] > cut)
+    out['/sitemaps/google-news-en.xml'] = f'<?xml version="1.0" encoding="utf-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">{gn_en}</urlset>'
     idx = ''.join(f'<sitemap><loc>{SITE}{k}</loc></sitemap>' for k in sorted(out, reverse=True))
     out['/sitemap.xml'] = f'<?xml version="1.0" encoding="utf-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{idx}</sitemapindex>'
     return out
+
+
+def page_src(name):
+    """HTML сторінки з pages/: службові коментарі і рядки «ЗАПОВНИТИ» на сайт не потрапляють."""
+    lines = open(os.path.join(ROOT, 'pages', name), encoding='utf-8').read().splitlines()
+    return '\n'.join(l for l in lines if 'ЗАПОВНИТИ' not in l and not l.lstrip().startswith('<!--')).replace('{EDITOR}', e(EDITOR))
 
 
 def static_page(title, inner, canon):
@@ -729,12 +829,12 @@ def en_page(title, body, desc, canon, og_img=None, ua=None, ogtype='website'):
     og = f'{SITE}{og_img}' if og_img else f'{SITE}/og.png'
     alt = f'<link rel="alternate" hreflang="uk" href="{SITE}{ua}"><link rel="alternate" hreflang="en" href="{SITE}{canon}">' if ua else ''
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(title)}</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{SITE}{canon}">{alt}
+<title>{e(title)}</title><meta name="description" content="{e(desc)}"><meta name="robots" content="max-image-preview:large"><link rel="canonical" href="{SITE}{canon}">{alt}
 <meta property="og:type" content="{ogtype}"><meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:url" content="{SITE}{canon}"><meta property="og:image" content="{og}">
 <meta property="og:site_name" content="Maschtab"><meta property="og:locale" content="en_US"><meta name="twitter:card" content="summary_large_image">
 <link rel="alternate" type="application/rss+xml" title="Maschtab English" href="/en/rss.xml"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
-<link rel="stylesheet" href="/site.css?v={ASSET_V}"></head><body>
+<link rel="stylesheet" href="/site.css?v={ASSET_V}">{GA}</head><body>
 <header class="top"><div class="wrap">
 <div class="utility"><span class="mono" id="today">{now:%A}, {now.day} {MON_EN[now.month - 1]} {now.year}</span>
 <span class="sp"><a href="https://t.me/{CHANNEL}" rel="noopener">Telegram</a><span class="lang"><a href="{ua or "/"}">UA</a><b>EN</b></span></span></div>
@@ -745,7 +845,7 @@ def en_page(title, body, desc, canon, og_img=None, ua=None, ogtype='website'):
 {body}
 <footer><div class="wrap">
 <div><h4>MASCHTAB.</h4><p>News from Ukraine and the world, in English.</p><p>Stories are AI-assisted rewrites with a mandatory link to the original source, checked by an AI editor and approved by a human.</p></div>
-<div><h4>Edition</h4><p><a href="/">Ukrainian edition</a></p><p><a href="/en/archive/">Archive</a> · <a href="/en/search/">Search</a></p><p><a href="/en/rss.xml">RSS</a></p></div>
+<div><h4>Edition</h4><p><a href="/">Ukrainian edition</a> · <a href="/redaktsiya/">Newsroom &amp; contacts</a></p><p><a href="/en/archive/">Archive</a> · <a href="/en/search/">Search</a></p><p><a href="/en/rss.xml">RSS</a></p></div>
 <div><h4>Follow</h4><p><a href="https://t.me/{CHANNEL}">Telegram @{CHANNEL} (Ukrainian)</a></p><p>© {now.year} Maschtab</p></div>
 </div></footer><script src="/site.js?v={ASSET_V}" defer></script></body></html>'''
 
@@ -842,16 +942,15 @@ def en_article(p, items, rel=None):
     tl = '<div class="tldr"><b>KEY POINTS</b><ul>' + ''.join(f'<li>{e(x)}</li>' for x in E['bullets']) + '</ul></div>' if E['bullets'] else ''
     if rel is None: rel = [q for q in items if q['id'] != p['id']][:3]
     k = dkey(p['ts']); d = datetime.date.fromisoformat(k)
-    ld = ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': E['title'][:110], 'datePublished': kyiv(p['ts']).isoformat(),
-                     'image': [f'{SITE}/img/{p["id"]}.jpg'] if p.get('kind') == 'photo' else [], 'publisher': {'@type': 'Organization', 'name': 'Maschtab'},
-                     'isBasedOn': p['link'], 'inLanguage': 'en'})
+    ld = news_ld(p, E['title'], E['seo_description'], 'en', en_url(p), p['ts'])
+    upd = f'<span class="mono">Updated {en_dt(p["modified"])}</span>' if p.get('modified') else ''
     b = f'''<main><div class="wrap"><div class="article"><article style="min-width:0">
 <div class="crumbs"><a href="/en/">Top stories</a> / {r} / <a href="{en_day_url(k)}">{d.day} {MON_EN[d.month - 1]} {d.year}</a></div><h1>{e(E["title"])}</h1><p class="lede">{e(E["lede"])}</p>
-<div class="art-meta"><span class="who"><span class="ai">AI</span> rewrite with a link to the source</span><span class="mono">{en_dt(p["ts"])}</span>
+<div class="art-meta"><span class="who"><span class="ai">AI</span> rewrite with a link to the source</span><span class="mono">{en_dt(p["ts"])}</span>{upd}
 <span class="share"><a href="{url(p)}">Українською</a></span></div>
 {photo}<div class="body" style="margin-top:18px">{tl}{"".join(f"<p>{e(x)}</p>" for x in E["paragraphs"])}
 <div class="sources"><h4>Source</h4><ol><li><a href="{eu(p["link"])}" rel="noopener nofollow" target="_blank">{e(src_en(p["src"]))}</a>, {en_dt(p["ts"])}</li></ol>
-<div class="check"><span>✓ rewrite, not a copy</span><span>✓ link to the original source</span></div></div>
+<div class="check"><span>✓ rewrite, not a copy</span><span>✓ link to the original source</span></div></div>{corrections_html(p, True)}
 {f'<div class="block"><div class="block-head"><h2>More stories</h2></div><div class="cards">{"".join(en_card(q) for q in rel)}</div></div>' if rel else ''}
 </div></article>{en_rail(items, p, live=True)}</div></div></main><script type="application/ld+json">{ld}</script>'''
     return en_page(f'{E["title"]} | Maschtab', b, E['seo_description'], en_url(p), f'/img/{p["id"]}.jpg' if p.get('kind') == 'photo' else None, url(p), 'article')
@@ -913,6 +1012,9 @@ def en_search_page(items):
     return en_page('Search | Maschtab', b, 'Search Maschtab stories in English', '/en/search/')
 
 
+SUMS = []
+
+
 def build_site(posts):
     t0 = time.time()
     mf = os.path.join(DATA, 'built.json')
@@ -930,10 +1032,12 @@ def build_site(posts):
         return None if is_fresh(path, sg) else sg
 
     def rel_sig(q): return [(x['id'], x['title'], x.get('kind'), x['ts'], x['src']) for x in q]
-    write('/', page('Maschtab — новини України і світу', home(posts), 'Новини України і світу щохвилини: війна, політика, економіка, енергетика, Київ, офіційні рішення. Рерайт з посиланням на джерело.', '/', None, 'home'))
+    write('/', page('Maschtab — новини України і світу', home(posts), 'Новини України і світу щохвилини: війна, політика, економіка, енергетика, Київ, офіційні рішення. Рерайт з посиланням на джерело.', '/', None, 'home', 'website', site_ld()))
     # сторінки всіх новин: «Читайте також» — три попередні новини рубрики, тож сторінка не змінюється, доки не змінилась сама новина
     by_rub = {}
-    for p in posts: by_rub.setdefault(p['rubric'], []).append(p)
+    for p in posts:
+        by_rub.setdefault(p['rubric'], []).append(p)
+        p['en_live'] = bool(p.get('en')) and p['ts'] + EN_DELAY <= time.time()  # hreflang лише на вже опубліковану EN-версію
     for lst in by_rub.values():
         for i, p in enumerate(lst):
             rel = lst[i + 1:i + 4]
@@ -961,9 +1065,18 @@ def build_site(posts):
     write('/live.json', json.dumps({'losses': losses_box(), 'latest': latest_box(posts)}, ensure_ascii=False))
     write('/rss.xml', rss(posts))
     write('/pro-nas/', static_page('Про нас', open(os.path.join(ROOT, 'pages', 'pro-nas.html'), encoding='utf-8').read(), '/pro-nas/'))
+    write('/redaktsiya/', static_page('Редакція і контакти', page_src('redaktsiya.html'), '/redaktsiya/'))
+    write('/yak-my-pratsiuiemo/', static_page('Як ми працюємо', page_src('yak-my-pratsiuiemo.html'), '/yak-my-pratsiuiemo/'))
     write('/nadislaty-novynu/', static_page('Надіслати новину', open(os.path.join(ROOT, 'pages', 'nadislaty.html'), encoding='utf-8').read(), '/nadislaty-novynu/'))
+    # «Підсумки дня»
+    for i, S in enumerate(SUMS):
+        nxt = SUMS[i - 1]['day'] if i else None; prev = SUMS[i + 1]['day'] if i + 1 < len(SUMS) else None
+        write(summary_url(S['day']), summary_page(S, posts, prev, nxt))
+    if SUMS: write('/pidsumky/', summaries_index(SUMS, posts))
     # English edition
-    ens = [p for p in posts if p.get('en')]
+    # EN виходить через EN_DELAY після UA: окремі копії з власним часом публікації
+    now_ts = time.time()
+    ens = [{**p, 'ts': p['ts'] + EN_DELAY} for p in posts if p.get('en') and p['ts'] + EN_DELAY <= now_ts]
     write('/en/', en_page('Maschtab — News from Ukraine in English', en_home(ens), 'Top news from Ukraine in English: war, politics, economy, energy. AI-assisted rewrites with links to original sources.', '/en/'))
     en_rub = {}
     for p in ens: en_rub.setdefault(p['rubric'], []).append(p)
@@ -1002,7 +1115,7 @@ def main():
     db_f = os.path.join(DATA, 'posts.json')
     db = {int(k): v for k, v in json.load(open(db_f, encoding='utf-8')).items()} if os.path.exists(db_f) else {}
     t_start = time.time()
-    st = store_posts()
+    st = store_posts(); SUMS[:] = store_summaries()
     known = {k for k in db if k < 100000}  # номери постів TG; новини сховища мають номери від 100000
     new = fetch(pages, known) if not OFFLINE else []
     # пости TG, що вже є на сайті як новини сховища (ті самі новини з посиланням на сайт), не дублюємо

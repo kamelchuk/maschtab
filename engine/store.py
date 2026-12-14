@@ -22,6 +22,12 @@ SCHEMA = '''create table if not exists news(
   slovo_id text,          -- id поста на платформі «Слово» (коли з'явиться API)
   slovo_err text,
   updated real)'''
+SUMMARY_SCHEMA = '''create table if not exists summaries(
+  day text primary key,   -- дата за Києвом, YYYY-MM-DD
+  data text not null,     -- JSON: title, intro, items [{id, line}]
+  status text not null,   -- draft | published | rejected
+  tg_msg integer,
+  created real, published real)'''
 
 
 def connect(ro=False):
@@ -29,7 +35,7 @@ def connect(ro=False):
         return sqlite3.connect(f'file:{DB}?mode=ro', uri=True, timeout=10)
     os.makedirs(IMG, exist_ok=True)
     c = sqlite3.connect(DB, timeout=10, isolation_level=None)  # autocommit; транзакції явні
-    c.execute(SCHEMA)
+    c.execute(SCHEMA); c.execute(SUMMARY_SCHEMA)
     return c
 
 
@@ -84,3 +90,98 @@ def items(ro=True):
         d = json.loads(data); d.update({'sid': nid, 'src_id': src_id, 'ts': ts, 'photo': photo, 'tg_msg': tg_msg})
         out.append(d)
     return out
+
+
+# ---------- щоденна вибіркова перевірка і виправлення (Юрій 10.12) ----------
+
+def get(nid):
+    """Одна новина сховища як dict (data + службові поля) або None."""
+    c = connect(True) if os.path.exists(DB) else None
+    if not c: return None
+    try: row = c.execute('select id, ts, data, tg_msg from news where id=?', (nid,)).fetchone()
+    finally: c.close()
+    if not row: return None
+    d = json.loads(row[2]); d.update({'sid': row[0], 'ts': row[1], 'tg_msg': row[3]})
+    return d
+
+
+def _patch(nid, fn):
+    """Змінює JSON новини під блокуванням: fn(data) змінює dict на місці."""
+    c = connect()
+    try:
+        c.execute('begin immediate')
+        row = c.execute('select data from news where id=?', (nid,)).fetchone()
+        if not row: c.execute('rollback'); return False
+        d = json.loads(row[0]); fn(d)
+        c.execute('update news set data=?, updated=? where id=?', (json.dumps(d, ensure_ascii=False), time.time(), nid))
+        c.execute('commit'); return True
+    except Exception:
+        c.execute('rollback'); raise
+    finally:
+        c.close()
+
+
+def sample(n=5, hours=24):
+    """n випадкових новин за останні hours годин, які ще ніхто не перевіряв."""
+    if not os.path.exists(DB): return []
+    c = connect(True)
+    try: rows = c.execute('select id, data from news where ts > ? order by random()', (time.time() - hours * 3600,)).fetchall()
+    finally: c.close()
+    out = []
+    for nid, data in rows:
+        if 'review' in json.loads(data): continue
+        out.append(nid)
+        if len(out) >= n: break
+    return out
+
+
+def review(nid, status, who):
+    """Позначка перевірки: status = 'sent' | 'ok' | 'fix'."""
+    return _patch(nid, lambda d: d.__setitem__('review', {'status': status, 'who': who, 'at': time.time()}))
+
+
+def correct(nid, fields, note, who):
+    """Виправлення після перевірки: нові title/body/long/en, запис у журнал виправлень, час зміни (dateModified на сайті)."""
+    now = time.time()
+    def fn(d):
+        for k in ('title', 'body', 'long', 'en'):
+            if fields.get(k): d[k] = fields[k]
+        d.setdefault('corrections', []).append({'at': now, 'note': note, 'who': who})
+        d['modified'] = now
+        d['review'] = {'status': 'fixed', 'who': who, 'at': now}
+    return _patch(nid, fn)
+
+
+# ---------- підсумки дня (Юрій 10.12, пункт 3 плану) ----------
+
+def day_items(start, end):
+    """Новини сховища з start по end (unix), найстаріші першими."""
+    if not os.path.exists(DB): return []
+    c = connect(True)
+    try: rows = c.execute('select id, ts, data from news where ts >= ? and ts < ? order by ts', (start, end)).fetchall()
+    finally: c.close()
+    out = []
+    for nid, ts, data in rows:
+        d = json.loads(data); d.update({'sid': nid, 'ts': ts}); out.append(d)
+    return out
+
+
+def summary_save(day, data, status='draft', tg_msg=None):
+    c = connect(); now = time.time()
+    try:
+        c.execute('insert into summaries(day, data, status, tg_msg, created, published) values (?,?,?,?,?,?) '
+                  'on conflict(day) do update set data=excluded.data, status=excluded.status, tg_msg=coalesce(excluded.tg_msg, summaries.tg_msg), '
+                  'published=case when excluded.status=\'published\' then ? else summaries.published end',
+                  (day, json.dumps(data, ensure_ascii=False), status, tg_msg, now, now if status == 'published' else None, now))
+    finally: c.close()
+    _chmod(DB)
+
+
+def summary_get(day):
+    if not os.path.exists(DB): return None
+    c = connect(True)
+    try: row = c.execute('select data, status, tg_msg from summaries where day=?', (day,)).fetchone()
+    except sqlite3.OperationalError: return None
+    finally: c.close()
+    if not row: return None
+    d = json.loads(row[0]); d.update({'day': day, 'status': row[1], 'tg_msg': row[2]}); return d

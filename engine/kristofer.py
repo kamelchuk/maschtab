@@ -1,6 +1,6 @@
 # Approval bot (@kristoferiusbot) running in the cloud. Daemon: python3 kristofer.py run ; ask: python3 kristofer.py ask posts.json
 import json, sys, os, time, urllib.request, uuid
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import post, vmaschtab, threading
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import post, vmaschtab, threading, review, summary
 FWD = []
 K = os.environ['KR_TOKEN']; OWNER = os.environ.get('KR_OWNER', '375005180')
 PEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pending.json')
@@ -90,6 +90,20 @@ def run():
         for u in r.get('result', []):
             off = u['update_id'] + 1
             cq = u.get('callback_query'); m = u.get('message')
+            # Юрій 10.12: щоденна вибіркова перевірка новин (кнопки під картками і відповіді редакторів)
+            if cq and review.is_reviewer(cq['from']['id']) and cq.get('data', '').startswith('r:'):
+                _, act, nid = cq['data'].split(':', 2)
+                note = review.button(act, nid, cq['message']['chat']['id'], cq['from'], cq['message']['message_id'])
+                api('answerCallbackQuery', {'callback_query_id': cq['id'], 'text': note[:190]}); continue
+            # Юрій 10.12: «Підсумки дня» — кнопки під чернеткою і правки відповіддю
+            if cq and review.is_reviewer(cq['from']['id']) and cq.get('data', '').startswith('s:'):
+                _, act, day = cq['data'].split(':', 2); ch = cq['message']['chat']['id']
+                api('answerCallbackQuery', {'callback_query_id': cq['id'], 'text': '⏳'})
+                threading.Thread(target=summary.button, args=(act, day, ch, cq['from'], cq['message']['message_id'],
+                                 lambda s, ch=ch: api('sendMessage', {'chat_id': ch, 'text': s})), daemon=True).start(); continue
+            if m and review.is_reviewer(m['chat']['id']):
+                ch = m['chat']['id']; say_r = lambda s, ch=ch: api('sendMessage', {'chat_id': ch, 'text': s})
+                if summary.on_message(m, say_r) or review.on_message(m, say_r): continue
             if cq and str(cq['from']['id']) == OWNER and cq.get('data', '').startswith('v:'):
                 _, act, key = cq['data'].split(':', 2); api('answerCallbackQuery', {'callback_query_id': cq['id'], 'text': '⏳'})
                 say = lambda s: api('sendMessage', {'chat_id': OWNER, 'text': s})
