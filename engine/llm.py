@@ -4,10 +4,13 @@ import os, json, base64, subprocess, tempfile, datetime, threading
 
 SONNET = 'claude-sonnet-5-5'
 HAIKU = 'claude-haiku-5-5'
+OPUS = 'claude-opus-5-5'
 # $ за мільйон токенів (input, output) — для обліку витрат у usage_log.jsonl
-PRICE = {SONNET: (2.0, 10.0), HAIKU: (0.10, 0.50)}
+PRICE = {SONNET: (2.0, 10.0), HAIKU: (0.10, 0.50), OPUS: (4.0, 20.0)}
 D = os.environ.get('MASCHTAB_DIR', os.path.dirname(os.path.abspath(__file__)))
 USAGE = os.path.join(D, 'usage_log.jsonl')
+# Довгі версії для сайту (site/longform.py, Opus) пишуть свій облік сюди; він входить у спільний денний ліміт
+SITE_USAGE = os.environ.get('MASCHTAB_SITE_USAGE', '/opt/maschtab-site/data/usage_log.jsonl')
 DAILY_LIMIT = float(os.environ.get('MASCHTAB_DAILY_USD', '6.5'))  # запобіжник: понад цю суму за добу (UTC) запити до API зупиняються
 _lock = threading.Lock(); _client = None
 
@@ -21,12 +24,15 @@ def client():
     return _client
 
 def spent_today():
+    """Витрати за добу (UTC): рушій + довгі версії сайту."""
     day = datetime.datetime.utcnow().strftime('%Y-%m-%d'); s = 0.0
-    try:
-        for l in open(USAGE):
-            r = json.loads(l)
-            if r['at'].startswith(day): s += r['usd']
-    except FileNotFoundError: pass
+    for f in dict.fromkeys([USAGE, SITE_USAGE]):
+        try:
+            for l in open(f):
+                try: r = json.loads(l)
+                except ValueError: continue
+                if r.get('at', '').startswith(day): s += r.get('usd', 0)
+        except (FileNotFoundError, PermissionError): pass
     return s
 
 def _log(model, usage, tag):
