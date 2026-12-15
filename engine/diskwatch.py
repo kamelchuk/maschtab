@@ -16,7 +16,7 @@ def send(text):
 
 def main():
     u = shutil.disk_usage('/')
-    pct = u.used * 100 / u.total; free = u.free / 2**30
+    pct = u.used * 100 / (u.used + u.free); free = u.free / 2**30  # як у df: без зарезервованих для root 5%
     st = json.load(open(STATE)) if os.path.exists(STATE) else {}
     now = time.time()
     if pct >= LIMIT:
