@@ -1,0 +1,8 @@
+[Unit]
+Description=Weekly Docker cleanup: build cache and images unused for 7+ days (containers and volumes untouched)
+Requires=docker.service
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker builder prune -af --filter until=168h
+ExecStart=/usr/bin/docker image prune -af --filter until=168h
