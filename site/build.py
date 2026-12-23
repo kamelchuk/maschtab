@@ -45,14 +45,18 @@ def ldj(obj):
 
 OFFLINE = os.environ.get('MASCHTAB_OFFLINE') == '1'  # лише перебудова з наявних даних, без мережі (для перевірок)
 FULL = '--full' in sys.argv  # перебудувати всі сторінки, навіть незмінні
-TPL = 'a3'  # версія шаблонів: змініть, щоб перебудувати всі сторінки новин після зміни дизайну
+TPL = 'a4'  # версія шаблонів: змініть, щоб перебудувати всі сторінки новин після зміни дизайну
 PER_PAGE = 100  # новин на сторінці «Ще новини» (стрічка, рубрики)
 MAX_PAGES = 20  # скільки сторінок пагінації; далі — архів за датами
 FROZEN_DAYS = 14  # новини старші за це не перевіряються щоразу: їхні сторінки вже зібрані
 GA_ID = os.environ.get('MASCHTAB_GA_ID', 'G-MB594XNJ6N')  # Google Analytics 4, потік «Масштаб — сайт» (10.12); порожньо — вимкнено
 GA = (f'<script async src="https://www.googletagmanager.com/gtag/js?id={GA_ID}"></script><script>window.dataLayer=window.dataLayer||[];'
       f'function gtag(){{dataLayer.push(arguments)}}gtag("js",new Date());gtag("config","{GA_ID}");</script>') if GA_ID else ''
-EDITOR = os.environ.get('MASCHTAB_EDITOR', 'Юлія Бондар')  # головна редакторка (Юрій 10.12)
+EDITOR = os.environ.get('MASCHTAB_EDITOR', '')  # Юрій 23.12: головного редактора ще оберуть, на сайті поки лише посада; ім'я — через MASCHTAB_EDITOR
+OWNER = 'ТОВ «Масштаб Україна»'  # власник і видавець (Юрій 23.12: учасників ТОВ не показуємо, телефон і адресу не вказуємо)
+OWNER_EN = 'Maschtab Ukraine LLC'
+EDRPOU = '46466012'
+NEWSROOM_EMAIL = os.environ.get('MASCHTAB_EMAIL', 'redaktor@maschtab.com')
 EN_DELAY = int(os.environ.get('MASCHTAB_EN_DELAY_MIN', '7')) * 60  # Юрій 10.12: EN виходить через кілька хвилин після UA, а не однією пачкою
 
 
@@ -433,11 +437,11 @@ def page(title, body, desc='', canon='/', og_img=None, active=None, ogtype='webs
 </div></header>
 {body}
 <footer><div class="wrap">
-<div><h4>MASCHTAB.</h4><p>Новини України і світу. Масштабно і перевірено.</p><p>Тексти готують AI-автори як рерайт з обов'язковим посиланням на першоджерело. Перевіряє AI-редактор, погоджує людина. Головна редакторка — {e(EDITOR)}.</p></div>
+<div><h4>MASCHTAB.</h4><p>Новини України і світу. Масштабно і перевірено.</p><p>Тексти готують AI-автори як рерайт з обов'язковим посиланням на першоджерело. Перевіряє AI-редактор, погоджує людина.</p><p>Власник і видавець: {OWNER}, код ЄДРПОУ {EDRPOU}, м. Київ. Редакція: <a href="mailto:{NEWSROOM_EMAIL}">{NEWSROOM_EMAIL}</a>.</p></div>
 <div><h4>Розділи</h4><p>{" · ".join(f'<a href="/{s}/">{n}</a>' for n, s, *_ in RUBRICS)}</p></div>
-<div><h4>Редакція</h4><p><a href="/redaktsiya/">Редакція і контакти</a> · <a href="/pro-nas/">Про нас</a></p><p><a href="/yak-my-pratsiuiemo/">Як ми працюємо з AI</a> · <a href="/yak-my-pratsiuiemo/#vypravlennia">Виправлення</a></p><p><a href="/arkhiv/">Архів новин</a> · <a href="/poshuk/">Пошук</a></p></div>
-<div><h4>Ми в мережах</h4><p><a href="https://t.me/{CHANNEL}">Telegram @{CHANNEL}</a></p><p><a href="/rss.xml">RSS</a></p><p>© {now.year} Maschtab</p></div>
-</div></footer>
+<div><h4>Редакція</h4><p><a href="/redaktsiya/">Редакція і контакти</a> · <a href="/pro-nas/">Про нас</a></p><p><a href="/yak-my-pratsiuiemo/">Як ми працюємо з AI</a> · <a href="/yak-my-pratsiuiemo/#vypravlennia">Виправлення</a></p><p><a href="/pravo-na-vidpovid/">Право на відповідь</a> · <a href="/arkhiv/">Архів новин</a> · <a href="/poshuk/">Пошук</a></p></div>
+<div><h4>Ми в мережах</h4><p><a href="https://t.me/{CHANNEL}">Telegram @{CHANNEL}</a></p><p><a href="/rss.xml">RSS</a></p><p>© {now.year} {OWNER}</p></div>
+</div>{LEGAL}</footer>
 <script src="/site.js?v={ASSET_V}" defer></script></body></html>'''
 
 
@@ -505,7 +509,7 @@ def rail(posts, cur=None, live=False):
 def has_img(p): return p.get('kind') == 'photo' or os.path.exists(os.path.join(OUT, 'img', f"{p['id']}.jpg"))
 
 
-ORG = {'@type': 'NewsMediaOrganization', 'name': 'Maschtab', 'url': f'{SITE}/', 'logo': {'@type': 'ImageObject', 'url': f'{SITE}/og.png'}}
+ORG = {'@type': 'NewsMediaOrganization', 'name': 'Maschtab', 'legalName': OWNER, 'email': NEWSROOM_EMAIL, 'url': f'{SITE}/', 'logo': {'@type': 'ImageObject', 'url': f'{SITE}/og.png'}}
 
 
 def news_ld(p, headline, desc, lang, canon, ts):
@@ -516,7 +520,7 @@ def news_ld(p, headline, desc, lang, canon, ts):
                        'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
                        'image': [f'{SITE}/img/{p["id"]}.jpg' if has_img(p) else f'{SITE}/og.png'],
                        'author': {'@type': 'Organization', 'name': 'Редакція Maschtab' if lang == 'uk' else 'Maschtab newsroom', 'url': f'{SITE}/redaktsiya/'},
-                       'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'},
+                       **({'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'}} if EDITOR else {}),
                        'publisher': ORG, 'isBasedOn': p['link'], 'inLanguage': lang})
 
 
@@ -672,12 +676,12 @@ def summary_page(S, posts, prev=None, nxt=None):
     ld = ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': S['title'][:110], 'description': S['intro'][:300],
                      'datePublished': kyiv(ts).isoformat(), 'dateModified': kyiv(ts).isoformat(), 'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
                      'image': [f'{SITE}/og.png'], 'author': {'@type': 'Organization', 'name': 'Редакція Maschtab', 'url': f'{SITE}/redaktsiya/'},
-                     'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'}, 'publisher': ORG, 'inLanguage': 'uk'})
+                     **({'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'}} if EDITOR else {}), 'publisher': ORG, 'inLanguage': 'uk'})
     nav = (f'<nav class="pager daynav">{f"<a class=nav href={summary_url(prev)} rel=prev>← {day_title(prev)}</a>" if prev else "<span></span>"}'
            f'<a class=nav href="/pidsumky/">Усі підсумки</a>{f"<a class=nav href={summary_url(nxt)} rel=next>{day_title(nxt)} →</a>" if nxt else "<span></span>"}</nav>')
     b = (f'<main><div class="wrap"><div class="article"><article style="min-width:0"><div class="crumbs"><a href="/">Головна</a> / <a href="/pidsumky/">Підсумки дня</a></div>'
          f'<h1>{e(S["title"])}</h1><p class="lede">{e(S["intro"])}</p>'
-         f'<div class="art-meta"><span class="who"><span class="ai">AI</span> добірка редакції, перевірила {e(S.get("editor") or EDITOR)}</span><span class="mono">{dmy(ts)}</span></div>'
+         f'<div class="art-meta"><span class="who"><span class="ai">AI</span> добірка редакції, {("перевірка: " + e(S.get("editor") or EDITOR)) if (S.get("editor") or EDITOR) else "перевірено редактором"}</span><span class="mono">{dmy(ts)}</span></div>'
          f'<div class="body" style="margin-top:18px"><ol>{li}</ol><p>Кожен пункт веде на повну новину з посиланням на першоджерело. <a href="{day_url(S["day"])}">Усі новини за цей день →</a></p></div>{nav}'
          f'</article>{rail(posts)}</div></div></main><script type="application/ld+json">{ld}</script>')
     return page(f'{S["title"]} | Maschtab', b, S['intro'][:160], canon, None, 'summary', 'article')
@@ -748,7 +752,7 @@ def sitemap_files(posts, days, ens, en_days):
     """sitemap.xml — індекс; новини — окремими файлами по місяцях (ліміт Google — 50 000 адрес у файлі)."""
     def lm(ts): return kyiv(ts).strftime('%Y-%m-%dT%H:%M:%S%z')[:-2] + ':' + kyiv(ts).strftime('%z')[-2:]
     files = {}
-    static = ['/', '/strichka/', '/arkhiv/', '/poshuk/', '/pro-nas/', '/redaktsiya/', '/yak-my-pratsiuiemo/', '/en/', '/en/latest/', '/en/archive/'] + [f'/{s}/' for _, s, *_ in RUBRICS]
+    static = ['/', '/strichka/', '/arkhiv/', '/poshuk/', '/pro-nas/', '/redaktsiya/', '/yak-my-pratsiuiemo/', '/en/', '/en/latest/', '/en/archive/'] + [u for u, *_ in LEGAL_PAGES] + [f'/{s}/' for _, s, *_ in RUBRICS]
     static += [day_url(k) for k in days] + [en_day_url(k) for k in en_days] + (['/pidsumky/'] + [summary_url(S['day']) for S in SUMS] if SUMS else [])
     files['/sitemaps/pages.xml'] = ''.join(f'<url><loc>{SITE}{u}</loc></url>' for u in static)
     months = {}
@@ -773,6 +777,17 @@ def sitemap_files(posts, days, ens, en_days):
     idx = ''.join(f'<sitemap><loc>{SITE}{k}</loc></sitemap>' for k in sorted(out, reverse=True))
     out['/sitemap.xml'] = f'<?xml version="1.0" encoding="utf-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{idx}</sitemapindex>'
     return out
+
+
+LEGAL_PAGES = [  # (адреса, назва, файл у pages/) — службові сторінки ТОВ «Масштаб Україна» (Юрій 23.12)
+    ('/pravo-na-vidpovid/', 'Право на відповідь і спростування', 'pravo-na-vidpovid.html'),
+    ('/umovy/', 'Умови користування', 'umovy.html'),
+    ('/vykorystannia-materialiv/', 'Правила використання матеріалів', 'vykorystannia-materialiv.html'),
+    ('/konfidentsiinist/', 'Політика конфіденційності', 'konfidentsiinist.html'),
+    ('/cookies/', 'Політика cookies', 'cookies.html'),
+    ('/reklama/', 'Реклама і партнерські матеріали', 'reklama.html'),
+]
+LEGAL = '<div class="wrap legal"><p>' + ' · '.join(f'<a href="{u}">{t}</a>' for u, t, _ in LEGAL_PAGES[1:]) + '</p></div>'
 
 
 def page_src(name):
@@ -844,9 +859,9 @@ def en_page(title, body, desc, canon, og_img=None, ua=None, ogtype='website'):
 </div></header>
 {body}
 <footer><div class="wrap">
-<div><h4>MASCHTAB.</h4><p>News from Ukraine and the world, in English.</p><p>Stories are AI-assisted rewrites with a mandatory link to the original source, checked by an AI editor and approved by a human.</p></div>
+<div><h4>MASCHTAB.</h4><p>News from Ukraine and the world, in English.</p><p>Stories are AI-assisted rewrites with a mandatory link to the original source, checked by an AI editor and approved by a human.</p><p>Owned and published by {OWNER_EN} (EDRPOU code {EDRPOU}), Kyiv, Ukraine. Newsroom: <a href="mailto:{NEWSROOM_EMAIL}">{NEWSROOM_EMAIL}</a>.</p></div>
 <div><h4>Edition</h4><p><a href="/">Ukrainian edition</a> · <a href="/redaktsiya/">Newsroom &amp; contacts</a></p><p><a href="/en/archive/">Archive</a> · <a href="/en/search/">Search</a></p><p><a href="/en/rss.xml">RSS</a></p></div>
-<div><h4>Follow</h4><p><a href="https://t.me/{CHANNEL}">Telegram @{CHANNEL} (Ukrainian)</a></p><p>© {now.year} Maschtab</p></div>
+<div><h4>Follow</h4><p><a href="https://t.me/{CHANNEL}">Telegram @{CHANNEL} (Ukrainian)</a></p><p>© {now.year} {OWNER_EN}</p></div>
 </div></footer><script src="/site.js?v={ASSET_V}" defer></script></body></html>'''
 
 
@@ -1064,10 +1079,11 @@ def build_site(posts):
     write('/poshuk/', search_page(posts))
     write('/live.json', json.dumps({'losses': losses_box(), 'latest': latest_box(posts)}, ensure_ascii=False))
     write('/rss.xml', rss(posts))
-    write('/pro-nas/', static_page('Про нас', open(os.path.join(ROOT, 'pages', 'pro-nas.html'), encoding='utf-8').read(), '/pro-nas/'))
+    write('/pro-nas/', static_page('Про нас', page_src('pro-nas.html'), '/pro-nas/'))
     write('/redaktsiya/', static_page('Редакція і контакти', page_src('redaktsiya.html'), '/redaktsiya/'))
     write('/yak-my-pratsiuiemo/', static_page('Як ми працюємо', page_src('yak-my-pratsiuiemo.html'), '/yak-my-pratsiuiemo/'))
-    write('/nadislaty-novynu/', static_page('Надіслати новину', open(os.path.join(ROOT, 'pages', 'nadislaty.html'), encoding='utf-8').read(), '/nadislaty-novynu/'))
+    write('/nadislaty-novynu/', static_page('Надіслати новину', page_src('nadislaty.html'), '/nadislaty-novynu/'))
+    for u, t, f in LEGAL_PAGES: write(u, static_page(t, page_src(f), u))
     # «Підсумки дня»
     for i, S in enumerate(SUMS):
         nxt = SUMS[i - 1]['day'] if i else None; prev = SUMS[i + 1]['day'] if i + 1 < len(SUMS) else None
