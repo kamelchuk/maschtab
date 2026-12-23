@@ -1,0 +1,8 @@
+[Unit]
+Description=Maschtab: disk usage alert to Kristofer
+[Service]
+Type=oneshot
+User=maschtab
+EnvironmentFile=/etc/maschtab.env
+StateDirectory=maschtab-diskwatch
+ExecStart=/usr/bin/python3 /opt/maschtab/diskwatch.py
