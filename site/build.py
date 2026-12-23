@@ -61,7 +61,7 @@ DOCS = [  # (адреса, файл у pages/, заголовок) — стор�
     ('/vykorystannia-materialiv/', 'vykorystannia-materialiv.html', 'Правила використання матеріалів'), ('/konfidentsiinist/', 'konfidentsiinist.html', 'Політика конфіденційності'),
     ('/cookies/', 'cookies.html', 'Cookies на maschtab.com'), ('/reklama/', 'reklama.html', 'Реклама і партнерські матеріали'), ('/kontakty/', 'kontakty.html', 'Контакти'),
 ]
-EDITOR = os.environ.get('MASCHTAB_EDITOR', 'Юлія Бондар')  # головна редакторка (Юрій 10.12)
+EDITOR = os.environ.get('MASCHTAB_EDITOR', '')  # Юрій 23.12: на сайті лише посада «головний редактор»; ім'я — через цю змінну
 EN_DELAY = int(os.environ.get('MASCHTAB_EN_DELAY_MIN', '7')) * 60  # Юрій 10.12: EN виходить через кілька хвилин після UA, а не однією пачкою
 
 
@@ -461,7 +461,7 @@ def page(title, body, desc='', canon='/', og_img=None, active=None, ogtype='webs
 </div></header>
 {body}
 <footer><div class="wrap">
-<div><h4>MASCHTAB.</h4><p>Новини України і світу. Масштабно і перевірено.</p><p>Тексти готують AI-автори як рерайт з обов'язковим посиланням на першоджерело. Редакція щодня вибірково перевіряє опубліковані новини. Головна редакторка — {e(EDITOR)}.</p></div>
+<div><h4>MASCHTAB.</h4><p>Новини України і світу. Масштабно і перевірено.</p><p>Тексти готують AI-автори як рерайт з обов'язковим посиланням на першоджерело. Редакція щодня вибірково перевіряє опубліковані новини.</p></div>
 <div><h4>Розділи</h4><p>{" · ".join(f'<a href="/{s}/">{n}</a>' for n, s, *_ in RUBRICS)}</p></div>
 <div><h4>Редакція</h4><p><a href="/redaktsiya/">Редакція</a> · <a href="/pro-nas/">Про нас</a> · <a href="/kontakty/">Контакти</a></p><p><a href="/redaktsiina-polityka/">Редакційна політика</a> · <a href="/pravo-na-vidpovid/">Право на відповідь</a></p><p><a href="/yak-my-pratsiuiemo/">Як ми працюємо з AI</a> · <a href="/yak-my-pratsiuiemo/#vypravlennia">Виправлення</a></p><p><a href="/arkhiv/">Архів новин</a> · <a href="/poshuk/">Пошук</a></p></div>
 <div><h4>Ми в мережах</h4><p><a href="https://t.me/{CHANNEL}">Telegram @{CHANNEL}</a></p><p><a href="/rss.xml">RSS</a></p></div>
@@ -549,6 +549,8 @@ def has_img(p): return p.get('kind') == 'photo' or os.path.exists(os.path.join(O
 ORG = {'@type': 'NewsMediaOrganization', 'name': 'Maschtab', 'url': f'{SITE}/', 'logo': {'@type': 'ImageObject', 'url': f'{SITE}/og.png'},
        'legalName': OWNER_UA, 'email': MAIL}
 
+EDITOR_LD = {'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'}} if EDITOR else {}
+
 
 def news_ld(p, headline, desc, lang, canon, ts):
     """Розмітка NewsArticle для Google: автор — редакція, редакторка — людина, дата зміни після виправлень."""
@@ -560,7 +562,7 @@ def news_ld(p, headline, desc, lang, canon, ts):
                        'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
                        'image': [f'{SITE}/img/{p["id"]}.jpg' if has_img(p) else f'{SITE}/og.png'],
                        'author': author,
-                       'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'},
+                       **EDITOR_LD,
                        'publisher': ORG, **({'isBasedOn': p['link']} if p.get('link') else {}), 'inLanguage': lang})
 
 
@@ -723,12 +725,12 @@ def summary_page(S, posts, prev=None, nxt=None):
     ld = ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': S['title'][:110], 'description': S['intro'][:300],
                      'datePublished': kyiv(ts).isoformat(), 'dateModified': kyiv(ts).isoformat(), 'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
                      'image': [f'{SITE}/og.png'], 'author': {'@type': 'Organization', 'name': 'Редакція Maschtab', 'url': f'{SITE}/redaktsiya/'},
-                     'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'}, 'publisher': ORG, 'inLanguage': 'uk'})
+                     **EDITOR_LD, 'publisher': ORG, 'inLanguage': 'uk'})
     nav = (f'<nav class="pager daynav">{f"<a class=nav href={summary_url(prev)} rel=prev>← {day_title(prev)}</a>" if prev else "<span></span>"}'
            f'<a class=nav href="/pidsumky/">Усі підсумки</a>{f"<a class=nav href={summary_url(nxt)} rel=next>{day_title(nxt)} →</a>" if nxt else "<span></span>"}</nav>')
     b = (f'<main><div class="wrap"><div class="article"><article style="min-width:0"><div class="crumbs"><a href="/">Головна</a> / <a href="/pidsumky/">Підсумки дня</a></div>'
          f'<h1>{e(S["title"])}</h1><p class="lede">{e(S["intro"])}</p>'
-         f'<div class="art-meta"><span class="who"><span class="ai">AI</span> добірка редакції, перевірила {e(S.get("editor") or EDITOR)}</span><span class="mono">{dmy(ts)}</span></div>'
+         f'<div class="art-meta"><span class="who"><span class="ai">AI</span> добірка редакції, {"перевірка: " + e(S.get("editor") or EDITOR) if S.get("editor") or EDITOR else "перевірено редактором"}</span><span class="mono">{dmy(ts)}</span></div>'
          f'<div class="body" style="margin-top:18px"><ol>{li}</ol><p>Кожен пункт веде на повну новину з посиланням на першоджерело. <a href="{day_url(S["day"])}">Усі новини за цей день →</a></p></div>{nav}'
          f'</article>{rail(posts)}</div></div></main><script type="application/ld+json">{ld}</script>')
     return page(f'{S["title"]} | Maschtab', b, S['intro'][:160], canon, None, 'summary', 'article')
@@ -830,7 +832,7 @@ def page_src(name):
     """HTML сторінки з pages/: службові коментарі і рядки «ЗАПОВНИТИ» на сайт не потрапляють."""
     lines = open(os.path.join(ROOT, 'pages', name), encoding='utf-8').read().splitlines()
     s = '\n'.join(l for l in lines if 'ЗАПОВНИТИ' not in l and not l.lstrip().startswith('<!--') and (ADMIN_MAIL or '{ADMIN}' not in l))
-    return s.replace('{EDITOR}', e(EDITOR)).replace('{MAIL}', mailto(MAIL)).replace('{ADMIN}', mailto(ADMIN_MAIL)).replace('{DATE}', DOCS_DATE)
+    return s.replace('{EDITOR}', f' — {e(EDITOR)}' if EDITOR else '').replace('{MAIL}', mailto(MAIL)).replace('{ADMIN}', mailto(ADMIN_MAIL)).replace('{DATE}', DOCS_DATE)
 
 
 def static_page(title, inner, canon):
@@ -1123,7 +1125,7 @@ def build_site(posts):
     for u, f, t in DOCS: write(u, static_page(t, page_src(f), u))
     write('/redaktsiya/', static_page('Редакція і контакти', page_src('redaktsiya.html'), '/redaktsiya/'))
     write('/yak-my-pratsiuiemo/', static_page('Як ми працюємо', page_src('yak-my-pratsiuiemo.html'), '/yak-my-pratsiuiemo/'))
-    write('/nadislaty-novynu/', static_page('Надіслати новину', open(os.path.join(ROOT, 'pages', 'nadislaty.html'), encoding='utf-8').read(), '/nadislaty-novynu/'))
+    write('/nadislaty-novynu/', static_page('Надіслати новину', page_src('nadislaty.html'), '/nadislaty-novynu/'))
     # «Підсумки дня»
     for i, S in enumerate(SUMS):
         nxt = SUMS[i - 1]['day'] if i else None; prev = SUMS[i + 1]['day'] if i + 1 < len(SUMS) else None
