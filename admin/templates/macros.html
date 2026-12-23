@@ -1,0 +1,5 @@
+{% macro csrf(me) %}<input type="hidden" name="csrf" value="{{ me.csrf }}">{% endmacro %}
+{% macro inp(label, name, value='', hint='', type='text', max=200, req=False) %}<label>{{ label }}{% if hint %}<small>{{ hint }}</small>{% endif %}<input type="{{ type }}" name="{{ name }}" value="{{ value or '' }}" maxlength="{{ max }}"{{ ' required' if req }}></label>{% endmacro %}
+{% macro area(label, name, value='', hint='', rows=4) %}<label>{{ label }}{% if hint %}<small>{{ hint }}</small>{% endif %}<textarea name="{{ name }}" rows="{{ rows }}">{{ value or '' }}</textarea></label>{% endmacro %}
+{% macro rubric(all, cur) %}<label>Рубрика<select name="rubric" required><option value="">Оберіть</option>{% for r in all %}<option{{ ' selected' if r == cur }}>{{ r }}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro err(msg) %}{% if msg %}<p class="bad" role="alert">{{ msg }}</p>{% endif %}{% endmacro %}

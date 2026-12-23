@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% import 'macros.html' as m %}{% block title %}Запрошення{% endblock %}{% block main %}
+<form method="post" class="narrow box"><h1>Вітаємо, {{ u.name }}</h1><p>Ваша роль: {{ R.NAMES[u.role]|lower }}. Придумайте пароль, щонайменше {{ MIN_PW }} символів.</p>{{ m.err(msg) }}
+<label>Пошта для входу<input type="email" value="{{ u.email }}" autocomplete="username" readonly></label>
+<label>Новий пароль<input type="password" name="password" minlength="{{ MIN_PW }}" autocomplete="new-password" required autofocus></label>
+<label>Пароль ще раз<input type="password" name="again" minlength="{{ MIN_PW }}" autocomplete="new-password" required></label>
+<button>Зберегти пароль</button></form>{% endblock %}

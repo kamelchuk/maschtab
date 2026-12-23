@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% import 'macros.html' as m %}{% block title %}{{ n.title }}{% endblock %}{% block main %}
+<div class="head"><h1>Виправити новину</h1>{% if n.hidden %}<span class="st returned">Знято з сайту</span>{% endif %}</div>
+<p class="dim">Вийшла {{ n.ts|dt }}. Написав: {{ n.author or 'AI' }}. {% if not n.hidden %}<a href="{{ SITE }}/news/{{ n.sid }}/">Відкрити на сайті</a>{% endif %}{% if n.tg_msg %} · <a href="https://t.me/maschtabua/{{ n.tg_msg }}" rel="noopener">Пост у Telegram</a>{% endif %}{% if n.link %} · Джерело: {{ n.src }}, {{ n.link }}{% endif %}</p>
+{% if n.hidden %}<p class="note">Зняв: {{ n.hidden.who }}, {{ n.hidden.at|dt }}. Причина: {{ n.hidden.reason }}</p>{% endif %}{{ m.err(msg) }}
+<div class="cols"><form method="post" class="box">{{ m.csrf(me) }}<input type="hidden" name="fp" value="{{ fp }}">
+{{ m.inp('Заголовок', 'title', n.title, max=300, req=True) }}{{ m.rubric(RUBRICS, n.rubric) }}
+{{ m.area('Короткий текст', 'body', n.body, 'Для стрічки, RSS і головної', 6) }}
+{% if n.long %}<fieldset><legend>Повна версія</legend>{{ m.area('Лід', 'long_lede', n.long.lede, rows=3) }}{{ m.area('Коротко', 'long_bullets', (n.long.bullets or [])|join('\n'), 'До 3 пунктів, кожен з нового рядка', 3) }}{{ m.area('Текст', 'long_paragraphs', n.long.paragraphs|join('\n\n'), 'Кожен абзац з нового рядка', 14) }}</fieldset>{% endif %}
+{% if n.en %}<fieldset><legend>Англійська версія</legend><p class="dim">Якщо змінюєте факт українською, виправте його і тут.</p>{{ m.inp('Заголовок', 'en_headline', n.en.headline, max=300) }}{{ m.area('Лід', 'en_lede', n.en.lede, rows=3) }}{{ m.area('Коротко', 'en_points', (n.en.points or [])|join('\n'), rows=3) }}{{ m.area('Текст', 'en_paragraphs', n.en.paragraphs|join('\n\n'), rows=12) }}</fieldset>{% endif %}
+<fieldset><legend>Що виправлено</legend>{{ m.inp('Пояснення для читачів', 'note', note, 'З\'явиться під новиною в блоці «Виправлення»', max=500) }}<label class="ck"><input type="checkbox" name="minor" value="1"> Лише одруківка, пояснення не потрібне</label></fieldset>
+<button>Зберегти виправлення</button></form>
+<aside>{% if n.hidden %}<form method="post" class="box" action="{{ url_for('a.news_hide', nid=n.sid, act='povernuty') }}">{{ m.csrf(me) }}<button>Повернути на сайт</button></form>
+{% else %}<details><summary>Зняти з сайту</summary><form method="post" class="box" action="{{ url_for('a.news_hide', nid=n.sid, act='zniaty') }}">{{ m.csrf(me) }}<p class="dim">Сторінка зникне з сайту. Новину можна буде повернути.</p>{{ m.inp('Причина', 'reason', max=500, req=True) }}<button class="danger">Зняти</button></form></details>{% endif %}</aside></div>{% endblock %}

@@ -1,0 +1,2 @@
+{% extends 'base.html' %}{% block title %}Журнал дій{% endblock %}{% block main %}<h1>Журнал дій</h1><p class="dim">Останні 300 записів.</p>
+<div class="scroll"><table><thead><tr><th>Коли</th><th>Хто</th><th>Дія</th><th>Деталі</th></tr></thead><tbody>{% for a in items %}<tr><td class="t">{{ a.at|dt }}</td><td>{{ a.who }}</td><td>{{ a.action }}</td><td>{{ a.target }}<small>{{ a.detail }}</small></td></tr>{% endfor %}</tbody></table></div>{% endblock %}

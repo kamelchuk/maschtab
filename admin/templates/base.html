@@ -1,0 +1,10 @@
+<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Адмінка{% endblock %} | Maschtab</title><link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}"></head><body>
+<header><div class="wrap"><a class="logo" href="{{ url_for('a.home') }}">MASCHTAB<span>.</span></a>
+{% if me %}<nav aria-label="Розділи адмінки"><a href="{{ url_for('a.home') }}">Матеріали</a>
+{% if is_editor %}<a href="{{ url_for('a.news') }}">Новини на сайті</a>{% endif %}
+{% if R.MANAGES[me.role] %}<a href="{{ url_for('a.team') }}">Команда</a><a href="{{ url_for('a.journal') }}">Журнал дій</a>{% endif %}</nav>
+<form class="me" method="post" action="{{ url_for('a.logout') }}"><input type="hidden" name="csrf" value="{{ me.csrf }}"><span>{{ me.name }}<small>{{ R.NAMES[me.role] }}</small></span><button class="plain">Вийти</button></form>{% endif %}
+</div></header><main class="wrap">
+{% for m in get_flashed_messages() %}<p class="note" role="status">{{ m }}</p>{% endfor %}
+{% block main %}{% endblock %}</main></body></html>

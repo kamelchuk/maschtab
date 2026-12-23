@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block title %}Новини на сайті{% endblock %}{% block main %}
+<div class="head"><h1>Новини на сайті</h1><form method="get" class="find" role="search"><input type="search" name="q" value="{{ q }}" placeholder="Слово із заголовка або номер" aria-label="Пошук новини"><button class="second">Знайти</button></form></div>
+{% if items %}<div class="scroll"><table><thead><tr><th>Новина</th><th>Хто написав</th><th>Вийшла</th></tr></thead><tbody>{% for n in items %}<tr><td><a href="{{ url_for('a.news_edit', nid=n.sid) }}"><b>{{ n.title }}</b></a><small>{{ n.rubric }} · №{{ n.sid }}{% if n.modified %} · виправлено{% endif %}</small></td>
+<td>{{ n.author or 'AI' }}{% if n.hidden %} <span class="st returned">Знято</span>{% endif %}</td><td class="t">{{ n.ts|dt }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="dim">Нічого не знайдено.</p>{% endif %}
+<p class="pages">{% if page > 1 %}<a href="{{ url_for('a.news', q=q, p=page-1) }}">← Новіші</a>{% endif %} {% if more %}<a href="{{ url_for('a.news', q=q, p=page+1) }}">Давніші →</a>{% endif %}</p>
+<p class="dim">Тут новини з 9 грудня 2026 року. Давніші сайт бере з Telegram-каналу, і з адмінки їх змінити не можна.</p>{% endblock %}

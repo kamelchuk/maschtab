@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% import 'macros.html' as m %}{% set x = d.data %}{% block title %}{{ x.title or 'Новий матеріал' }}{% endblock %}{% block main %}
+<div class="head"><h1>{{ 'Матеріал' if d.id else 'Новий матеріал' }}</h1><span class="st {{ d.status }}">{{ STATUS[d.status] }}</span></div>
+{% if d.id %}<p class="dim">Автор: {{ d.author }}. Змінено {{ d.updated|dt }}.{% if d.nid %} <a href="{{ SITE }}/news/{{ d.nid }}/">Відкрити на сайті</a>{% if is_editor %} · <a href="{{ url_for('a.news_edit', nid=d.nid) }}">Виправити опубліковане</a>{% endif %}{% endif %}</p>{% endif %}
+{% if d.comment %}<p class="note"><b>Коментар редактора:</b> {{ d.comment }}</p>{% endif %}{{ m.err(msg) }}
+<div class="cols"><div>
+{% if can_edit %}<form method="post" enctype="multipart/form-data" class="box">{{ m.csrf(me) }}<input type="hidden" name="version" value="{{ d.version }}">
+{{ m.inp('Заголовок', 'title', x.title, req=True) }}{{ m.rubric(RUBRICS, x.rubric) }}
+{{ m.area('Лід', 'lede', x.lede, '1–2 речення: головне в новині', 3) }}
+{{ m.area('Текст', 'text', x.text, 'Кожен абзац з нового рядка', 16) }}
+{{ m.area('Коротко', 'points', x.points, 'Необов\'язково: до 3 пунктів, кожен з нового рядка', 3) }}
+<fieldset><legend>Джерело</legend><p class="dim">Якщо матеріал власний, залиште порожнім.</p>{{ m.inp('Назва', 'src', x.src, max=120) }}{{ m.inp('Посилання', 'link', x.link, type='url', max=1000) }}</fieldset>
+<fieldset><legend>Фото</legend>{% if d.photo %}<img class="ph" src="{{ url_for('a.draft_photo', did=d.id) }}?v={{ d.version }}" alt="Поточне фото"><label class="ck"><input type="checkbox" name="photo_drop" value="1"> Прибрати фото</label>{% endif %}
+<label>{{ 'Замінити фото' if d.photo else 'Додати фото' }}<small>JPEG, PNG або WebP, до 12 МБ</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+{{ m.inp('Автор або джерело фото', 'photo_by', x.photo_by, max=150) }}{{ m.inp('Посилання на фото', 'photo_link', x.photo_link, type='url', max=1000) }}</fieldset>
+<button>Зберегти</button></form>
+{% else %}<article class="box read">{% if d.photo %}<img class="ph" src="{{ url_for('a.draft_photo', did=d.id) }}" alt="">{% endif %}<small>{{ x.rubric }}</small><h2>{{ x.title }}</h2><p><b>{{ x.lede }}</b></p>{% for p in x.text.split('\n') if p.strip() %}<p>{{ p }}</p>{% endfor %}{% if x.src %}<p class="dim">Джерело: {{ x.src }}, {{ x.link }}</p>{% endif %}</article>{% endif %}
+</div>{% if d.id and d.status not in ('published', 'publishing') %}<aside>
+{% macro act(name, label, cls='') %}<form method="post" action="{{ url_for('a.draft_act', did=d.id, act=name) }}" class="box">{{ m.csrf(me) }}<input type="hidden" name="version" value="{{ d.version }}">{{ caller() if caller }}<button class="{{ cls }}">{{ label }}</button></form>{% endmacro %}
+<p class="dim">Спершу збережіть зміни у формі, потім натискайте кнопки тут.</p>
+{% if is_editor %}{{ act('opublikuvaty', 'Опублікувати на сайті') }}{% endif %}
+{% if d.author_id == me.id and d.status in ('draft', 'returned') %}{{ act('nadislaty', 'Надіслати на перевірку', 'second' if is_editor else '') }}{% endif %}
+{% if d.author_id == me.id and d.status == 'review' %}{{ act('vidklykaty', 'Забрати з перевірки', 'second') }}{% endif %}
+{% if is_editor and d.status == 'review' %}{% call act('povernuty', 'Повернути автору', 'second') %}{{ m.area('Що доопрацювати', 'comment') }}{% endcall %}{% endif %}
+{% if d.status in ('draft', 'returned') %}<details><summary>Видалити чернетку</summary>{{ act('vydalyty', 'Так, видалити назавжди', 'danger') }}</details>{% endif %}
+</aside>{% endif %}</div>{% endblock %}

@@ -1,0 +1,34 @@
+[Unit]
+Description=Maschtab.com: адмінка (https://maschtab.com/admin/)
+After=network.target
+[Service]
+# окремий користувач: ключі з /etc/maschtab.env і токени ботів адмінці недоступні. Група maschtab — щоб писати в сховище новин
+User=maschtabadmin
+Group=maschtab
+UMask=0027
+WorkingDirectory=/opt/maschtab-admin
+Environment=MASCHTAB_DIR=/opt/maschtab
+Environment=MASCHTAB_STORE=/var/lib/maschtab/news.db
+Environment=MASCHTAB_ADMIN_DB=/var/lib/maschtab-admin/admin.db
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/maschtab-admin/venv/bin/python /opt/maschtab-admin/app.py serve
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/maschtab /var/lib/maschtab-admin
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=600M
+[Install]
+WantedBy=multi-user.target
