@@ -296,6 +296,8 @@ def store_posts():
         if L: p['long'] = {'lede': L['lede'], 'bullets': L['bullets'][:3], 'paragraphs': L['paragraphs'], 'seo_description': L.get('seo') or L['lede'][:160], 'model': 'engine'}
         if d.get('modified'): p['modified'] = d['modified']; p['corrections'] = d.get('corrections', [])
         E = d.get('en')
+        if d.get('author'): p['author'] = d['author']  # матеріал людини з адмінки: підпис замість мітки «AI»
+        if d.get('hidden'): p['hidden'] = True  # знято з публікації в адмінці
         if E: p['en'] = {'title': E['headline'], 'lede': E['lede'], 'bullets': E.get('points', [])[:3], 'paragraphs': E['paragraphs'], 'seo_description': E.get('seo') or E['lede'][:160]}
         out.append(p)
     return out
@@ -311,6 +313,20 @@ def store_summaries():
         finally: c.close()
     except Exception as ex: print('summaries read skip', ex); return []
     return [dict(json.loads(d), day=k, published=pub) for k, d, pub in rows]
+
+
+def drop_hidden(db, st):
+    """Знімає з сайту новини, приховані в адмінці: прибирає їх з бази, видаляє сторінки UA/EN і фото, викидає з «Підсумків дня».
+    Повертає номери знятих новин. Після відновлення в адмінці сторінки збираються заново."""
+    ids = {p['id'] for p in st if p.get('hidden')}
+    for i in ids:
+        db.pop(i, None)
+        for d in (os.path.join(OUT, 'news', str(i)), os.path.join(OUT, 'en', 'news', str(i))): shutil.rmtree(d, ignore_errors=True)
+        for f in (f'{i}.jpg', f'{i}_s.jpg'):
+            try: os.remove(os.path.join(OUT, 'img', f))
+            except FileNotFoundError: pass
+    for S in SUMS: S['items'] = [x for x in S['items'] if x.get('id') not in ids]
+    return ids
 
 
 def store_image(p):
@@ -451,6 +467,16 @@ def card(p, small=True):
             f'<div class="meta">{hm(p["ts"])} · за {e(p["src"])}</div></article>')
 
 
+def byline(p):
+    """Підпис під заголовком: ім'я журналіста для матеріалів з адмінки, інакше мітка AI."""
+    return f'<span class="who">Автор: {e(p["author"])}</span>' if p.get('author') else who(p['rubric'])
+
+
+def srcline(p):
+    if p.get('author') and not p.get('link'): return f'Автор: {e(p["author"])} · {hm(p["ts"])}'
+    return f'{"За матеріалами" if p.get("author") else "Рерайт за матеріалами"}: <a href="{eu(p["link"])}" rel="noopener nofollow" target="_blank">{e(p["src"])}</a> · {hm(p["ts"])}'
+
+
 def who(r):
     if not SHOW_AUTHORS or r not in RUB: return '<span class="who"><span class="ai">AI</span> рерайт з посиланням на джерело</span>'
     _, _, ini, name = RUB[r]; return f'<span class="who"><span class="ava">{ini}</span>{name} <span class="ai">AI</span></span>'
@@ -476,7 +502,7 @@ def home(posts):
     b += f'''</div><a class="promo" href="https://t.me/{CHANNEL}" rel="noopener"><b>Масштаб у Telegram</b><span>Новини щохвилини, дайджест «Найважливіше» о 08:00, 14:00 і 20:00, опитування двічі на день</span><span class="cta">@{CHANNEL}</span></a>
 <div class="home"><div style="min-width:0"><section class="lead"><article><a href="{url(lead)}"><div class="fig">{img(lead)}</div>
 <div class="kicker{" red" if lead["rubric"] == "Війна" else ""}" style="margin-top:12px">{e(lead["rubric"])}</div><h1>{e(lead["title"])}</h1></a><p>{e(lede(lead["body"]))}</p>
-<div class="srcline">Рерайт за матеріалами: <a href="{eu(lead["link"])}" rel="noopener nofollow" target="_blank">{e(lead["src"])}</a> · {hm(lead["ts"])}</div></article>
+<div class="srcline">{srcline(lead)}</div></article>
 <div class="side-leads">{"".join(f'<article class="mini"><a href="{url(p)}">{img(p, True, "img sq")}</a><div><div class="kicker">{e(p["rubric"])}</div><h3><a href="{url(p)}">{e(p["title"])}</a></h3></div></article>' for p in minis)}</div></section>'''
     for r, slug, *_ in RUBRICS:
         if r == 'Офіційно': continue
@@ -511,13 +537,15 @@ ORG = {'@type': 'NewsMediaOrganization', 'name': 'Maschtab', 'url': f'{SITE}/', 
 def news_ld(p, headline, desc, lang, canon, ts):
     """Розмітка NewsArticle для Google: автор — редакція, редакторка — людина, дата зміни після виправлень."""
     mod = max(ts, p.get('modified') or 0)
+    author = ({'@type': 'Person', 'name': p['author'], 'worksFor': ORG} if p.get('author') else
+              {'@type': 'Organization', 'name': 'Редакція Maschtab' if lang == 'uk' else 'Maschtab newsroom', 'url': f'{SITE}/redaktsiya/'})
     return ldj({'@context': 'https://schema.org', '@type': 'NewsArticle', 'headline': headline[:110], 'description': desc,
                        'datePublished': kyiv(ts).isoformat(), 'dateModified': kyiv(mod).isoformat(),
                        'mainEntityOfPage': {'@type': 'WebPage', '@id': f'{SITE}{canon}'},
                        'image': [f'{SITE}/img/{p["id"]}.jpg' if has_img(p) else f'{SITE}/og.png'],
-                       'author': {'@type': 'Organization', 'name': 'Редакція Maschtab' if lang == 'uk' else 'Maschtab newsroom', 'url': f'{SITE}/redaktsiya/'},
+                       'author': author,
                        'editor': {'@type': 'Person', 'name': EDITOR, 'url': f'{SITE}/redaktsiya/'},
-                       'publisher': ORG, 'isBasedOn': p['link'], 'inLanguage': lang})
+                       'publisher': ORG, **({'isBasedOn': p['link']} if p.get('link') else {}), 'inLanguage': lang})
 
 
 def site_ld():
@@ -540,13 +568,20 @@ def corrections_html(p, en=False):
     return f'<div class="sources"><h4>{h}</h4><ul>{rows}</ul></div>'
 
 
+def sources_html(p, L):
+    if p.get('author') and not p.get('link'): return ''  # власний матеріал без зовнішнього джерела
+    full = f'<li><a href="{eu(p["article_url"])}" rel="noopener nofollow" target="_blank">Повний текст першоджерела</a></li>' if L and p.get('article_url') else ''
+    check = '' if p.get('author') else '\n<div class="check"><span>✓ рерайт, не копія</span><span>✓ посилання на першоджерело</span></div>'
+    return f'<div class="sources"><h4>Джерело</h4><ol><li><a href="{eu(p["link"])}" rel="noopener nofollow" target="_blank">{e(p["src"])}</a>, {dmy(p["ts"])}</li>{full}</ol>{check}</div>'
+
+
 def article(p, posts, rel=None):
     r = p['rubric']; paras = [x.strip() for x in re.split(r'\n\s*\n|\n', p['body']) if x.strip()]
     L = p.get('long'); tldr = ''; lede_html = ''
     if L:
         paras = L['paragraphs']
         lede_html = f'<p class="lede">{e(L["lede"])}</p>'
-        tldr = '<div class="tldr"><b>КОРОТКО</b><ul>' + ''.join(f'<li>{e(x)}</li>' for x in L['bullets']) + '</ul></div>'
+        tldr = '<div class="tldr"><b>КОРОТКО</b><ul>' + ''.join(f'<li>{e(x)}</li>' for x in L['bullets']) + '</ul></div>' if L['bullets'] else ''
     if rel is None: rel = [q for q in posts if q['rubric'] == r and q['id'] != p['id']][:3]
     photo = ''
     if p.get('kind') == 'photo':
@@ -557,14 +592,14 @@ def article(p, posts, rel=None):
     share = f'https://t.me/share/url?url={SITE}{url(p)}'
     desc = (L or {}).get('seo_description') or lede(p['body'])
     ld = news_ld(p, p['title'], desc, 'uk', url(p), p['ts'])
+    sources = sources_html(p, L)
     upd = f'<span class="mono">Оновлено {dmy(p["modified"])}</span>' if p.get('modified') else ''
     b = f'''<main><div class="wrap"><div class="article"><article style="min-width:0">
 <div class="crumbs"><a href="/">Головна</a> / <a href="{rurl(r)}">{e(r)}</a> / <a href="{day_url(dkey(p["ts"]))}">{day_title(dkey(p["ts"]))}</a></div><h1>{e(p["title"])}</h1>{lede_html}
-<div class="art-meta"><span class="byline" style="margin:0">{who(r)}</span><span class="mono">{dmy(p["ts"])}</span>{upd}
+<div class="art-meta"><span class="byline" style="margin:0">{byline(p)}</span><span class="mono">{dmy(p["ts"])}</span>{upd}
 <span class="share"><a href="{share}" rel="noopener" target="_blank">Поділитися в TG</a><a href="{tg}" rel="noopener" target="_blank">Пост у каналі</a></span></div>
 {photo}<div class="body" style="margin-top:18px">{tldr}{"".join(f"<p>{e(x)}</p>" for x in paras)}
-<div class="sources"><h4>Джерело</h4><ol><li><a href="{eu(p["link"])}" rel="noopener nofollow" target="_blank">{e(p["src"])}</a>, {dmy(p["ts"])}</li>{f'<li><a href="{eu(p["article_url"])}" rel="noopener nofollow" target="_blank">Повний текст першоджерела</a></li>' if L and p.get("article_url") else ''}</ol>
-<div class="check"><span>✓ рерайт, не копія</span><span>✓ посилання на першоджерело</span></div></div>{corrections_html(p)}
+{sources}{corrections_html(p)}
 {f'<div class="block"><div class="block-head"><h2>Читайте також</h2></div><div class="cards">{"".join(card(q) for q in rel)}</div></div>' if rel else ''}
 </div></article>{rail(posts, p, live=True)}</div></div></main><script type="application/ld+json">{ld}</script>'''
     hl =f'<link rel="alternate" hreflang="uk" href="{SITE}{url(p)}"><link rel="alternate" hreflang="en" href="{SITE}{en_url(p)}">' if p.get('en_live') else ''
@@ -1027,7 +1062,7 @@ def build_site(posts):
 
     def need(path, p, mk_sig):
         """None — сторінка свіжа; інакше підпис для запису. Старі новини з уже зібраною сторінкою не перевіряються."""
-        if not FULL and p['ts'] < old_cut and (MAN.get(path) or '').startswith(TPL + ':') and os.path.exists(full_path(path)): return None
+        if not FULL and p['ts'] < old_cut and not p.get('modified') and (MAN.get(path) or '').startswith(TPL + ':') and os.path.exists(full_path(path)): return None
         sg = mk_sig()
         return None if is_fresh(path, sg) else sg
 
@@ -1125,7 +1160,9 @@ def main():
         if p['id'] in dup: continue
         old = db.get(p['id'], {}); p['kind'] = old.get('kind'); db[p['id']] = {**old, **p}
     for k in dup: db.pop(k, None)
+    hidden = drop_hidden(db, st)  # після dup: пост прихованої новини в TG не має повернутися на сайт
     for p in st:
+        if p['id'] in hidden: continue
         old = db.get(p['id'], {}); db[p['id']] = {**old, **p}
         if not OFFLINE: store_image(db[p['id']])
     rm = rubric_map()

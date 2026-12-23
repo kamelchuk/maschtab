@@ -8,6 +8,7 @@ Snapshot of the live server code taken on **2026-12-09**.
 |------------------|----------------------------------|
 | `engine/`        | `/opt/maschtab`                  |
 | `site/`          | `/opt/maschtab-site`             |
+| `admin/`         | `/opt/maschtab-admin` (see `deploy/ADMIN.md`) |
 | `systemd/`       | `/etc/systemd/system`            |
 | `deploy/nginx/`  | `/etc/nginx/sites-available`     |
 

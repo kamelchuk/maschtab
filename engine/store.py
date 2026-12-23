@@ -39,14 +39,17 @@ def connect(ro=False):
     return c
 
 
-def _chmod(path):
-    try: os.chmod(path, 0o644)  # сайт працює від іншого користувача і має лише читати
+def _chmod(path, mode=0o644):
+    try: os.chmod(path, mode)  # сайт працює від іншого користувача і має лише читати
     except OSError: pass
+
+
+def _chmod_db(): _chmod(DB, 0o664)  # група maschtab пише: адмінка працює від окремого користувача maschtabadmin
 
 
 def add(item, photo=None):
     """Записує новину, повертає її номер на сайті. photo: JPEG-байти чистого фото або None."""
-    keep = ('title', 'body', 'rubric', 'src', 'link', 'links', 'tags', 'when', 'long', 'en', 'photoBy', 'photoUrl', 'img_id', 'id', 'update', 'grave')
+    keep = ('title', 'body', 'rubric', 'src', 'link', 'links', 'tags', 'when', 'long', 'en', 'photoBy', 'photoUrl', 'img_id', 'id', 'update', 'grave', 'author')
     data = {k: item[k] for k in keep if item.get(k) is not None}
     c = connect()
     try:
@@ -65,7 +68,7 @@ def add(item, photo=None):
         c.execute('rollback'); raise
     finally:
         c.close()
-    _chmod(DB)
+    _chmod_db()
     return nid
 
 
@@ -129,7 +132,8 @@ def sample(n=5, hours=24):
     finally: c.close()
     out = []
     for nid, data in rows:
-        if 'review' in json.loads(data): continue
+        d = json.loads(data)
+        if 'review' in d or 'hidden' in d or 'author' in d: continue  # лише AI-новини, які є на сайті
         out.append(nid)
         if len(out) >= n: break
     return out
@@ -144,11 +148,19 @@ def correct(nid, fields, note, who):
     """Виправлення після перевірки: нові title/body/long/en, запис у журнал виправлень, час зміни (dateModified на сайті)."""
     now = time.time()
     def fn(d):
-        for k in ('title', 'body', 'long', 'en'):
+        for k in ('title', 'body', 'long', 'en', 'rubric'):
             if fields.get(k): d[k] = fields[k]
-        d.setdefault('corrections', []).append({'at': now, 'note': note, 'who': who})
+        if note: d.setdefault('corrections', []).append({'at': now, 'note': note, 'who': who})  # без note — технічна правка (одруківка)
         d['modified'] = now
         d['review'] = {'status': 'fixed', 'who': who, 'at': now}
+    return _patch(nid, fn)
+
+
+def hide(nid, hidden, who, reason=''):
+    """Знімає новину з сайту (або повертає). Запис лишається у сховищі; build.py видаляє сторінки."""
+    def fn(d):
+        if hidden: d['hidden'] = {'at': time.time(), 'who': who, 'reason': reason}
+        else: d.pop('hidden', None)
     return _patch(nid, fn)
 
 
@@ -162,7 +174,9 @@ def day_items(start, end):
     finally: c.close()
     out = []
     for nid, ts, data in rows:
-        d = json.loads(data); d.update({'sid': nid, 'ts': ts}); out.append(d)
+        d = json.loads(data)
+        if d.get('hidden'): continue
+        d.update({'sid': nid, 'ts': ts}); out.append(d)
     return out
 
 
@@ -174,7 +188,7 @@ def summary_save(day, data, status='draft', tg_msg=None):
                   'published=case when excluded.status=\'published\' then ? else summaries.published end',
                   (day, json.dumps(data, ensure_ascii=False), status, tg_msg, now, now if status == 'published' else None, now))
     finally: c.close()
-    _chmod(DB)
+    _chmod_db()
 
 
 def summary_get(day):
