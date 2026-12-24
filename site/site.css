@@ -374,3 +374,14 @@ a.cal-d:hover small{color:#fff}
 .search select{flex:0 1 auto}
 #sres li .src{white-space:normal}
 @media (max-width:820px){.pager .arch{margin-left:0}.brand .actions .btn.icon span{display:none}}
+
+/* сторінки про власника і правила, підвал із власником, вибір щодо cookies */
+.doc h2{font-family:var(--f-display);font-size:20px;margin:24px 0 10px}
+.doc ul,.doc ol{margin:0 0 16px;padding-left:24px}
+.doc li{font-size:17px;line-height:1.6;margin:0 0 10px;overflow-wrap:anywhere}
+footer .owner{grid-column:1/-1;border-top:1px solid color-mix(in srgb,var(--bg) 25%,transparent);padding-top:14px}
+.consent{position:fixed;z-index:60;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom,0px));max-width:620px;margin:0 auto;padding:14px 16px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.25);font-size:14px}
+.consent p{margin:0 0 10px}
+.consent a{color:var(--accent);text-decoration:underline}
+.consent div{display:flex;flex-wrap:wrap;gap:8px}
+.consent .btn{flex:1 1 180px;font:600 14px var(--f-body);cursor:pointer}
