@@ -53,7 +53,7 @@ GA_ID = os.environ.get('MASCHTAB_GA_ID', 'G-MB594XNJ6N')  # Google Analytics 4, 
 GA = f'<meta name="ga-id" content="{GA_ID}">' if GA_ID else ''  # сам лічильник вмикає site.js і лише після згоди на cookies (Юрій 23.12)
 MAIL = 'redaktor@maschtab.com'  # пошта на сайті: лише ці дві адреси, без телефону й поштової адреси (Юрій 23.12)
 ADMIN_MAIL = os.environ.get('MASCHTAB_ADMIN_MAIL', 'admin@maschtab.com')  # порожньо — рядки з цією адресою не виводяться
-DOCS_DATE = '23 грудня 2026 року'  # з якого дня діють умови й політика конфіденційності; оновити разом зі зміною текстів
+DOCS_DATE = '24 грудня 2026 року'  # з якого дня діють умови й політика конфіденційності; оновити разом зі зміною текстів
 OWNER_UA = 'ТОВ «Масштаб Україна»'; OWNER_EN = 'Maschtab Ukraine LLC'; EDRPOU = '46466012'
 DOCS = [  # (адреса, файл у pages/, заголовок) — сторінки про власника і правила, затверджені Юрієм 23.12
     ('/vykhidni-dani/', 'vykhidni-dani.html', 'Вихідні дані та власник'), ('/redaktsiina-polityka/', 'redaktsiina-polityka.html', 'Редакційна політика'),
