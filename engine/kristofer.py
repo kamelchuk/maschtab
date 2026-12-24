@@ -96,14 +96,19 @@ def run():
                 note = review.button(act, nid, cq['message']['chat']['id'], cq['from'], cq['message']['message_id'])
                 api('answerCallbackQuery', {'callback_query_id': cq['id'], 'text': note[:190]}); continue
             # Юрій 10.12: «Підсумки дня» — кнопки під чернеткою і правки відповіддю
-            if cq and review.is_reviewer(cq['from']['id']) and cq.get('data', '').startswith('s:'):
+            if cq and summary.is_reviewer(cq['from']['id']) and cq.get('data', '').startswith('s:'):
                 _, act, day = cq['data'].split(':', 2); ch = cq['message']['chat']['id']
                 api('answerCallbackQuery', {'callback_query_id': cq['id'], 'text': '⏳'})
                 threading.Thread(target=summary.button, args=(act, day, ch, cq['from'], cq['message']['message_id'],
                                  lambda s, ch=ch: api('sendMessage', {'chat_id': ch, 'text': s})), daemon=True).start(); continue
-            if m and review.is_reviewer(m['chat']['id']):
+            if m and (review.is_reviewer(m['chat']['id']) or summary.is_reviewer(m['chat']['id'])):
                 ch = m['chat']['id']; say_r = lambda s, ch=ch: api('sendMessage', {'chat_id': ch, 'text': s})
-                if summary.on_message(m, say_r) or review.on_message(m, say_r): continue
+                if (summary.is_reviewer(ch) and summary.on_message(m, say_r)) or (review.is_reviewer(ch) and review.on_message(m, say_r)): continue
+            # Юрій 24.12: щоб додати редактора до розсилок, він пише боту «Старт», а власник отримує його chat id
+            if m and m['chat'].get('type') == 'private' and str(m['chat']['id']) != OWNER and (m.get('text') or '').strip().lower().lstrip('/').startswith(('start', 'старт')):
+                fr = m.get('from', {}); who = review.who_name(fr) + (f" (@{fr['username']})" if fr.get('username') else '')
+                api('sendMessage', {'chat_id': OWNER, 'text': f"👋 Боту написав(ла) {who}. Chat id: {m['chat']['id']}"})
+                api('sendMessage', {'chat_id': m['chat']['id'], 'text': 'Вітаємо! Це службовий бот редакції Maschtab. Ваш запит передано редакції.'}); continue
             if cq and str(cq['from']['id']) == OWNER and cq.get('data', '').startswith('v:'):
                 _, act, key = cq['data'].split(':', 2); api('answerCallbackQuery', {'callback_query_id': cq['id'], 'text': '⏳'})
                 say = lambda s: api('sendMessage', {'chat_id': OWNER, 'text': s})

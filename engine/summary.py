@@ -7,6 +7,8 @@
   🔄 Інший варіант / ❌ Не публікувати.
 
   python3 summary.py make [YYYY-MM-DD]   # таймер maschtab-summary.timer, щодня о 21:00
+
+Env: KR_SUMMARY_REVIEWERS (chat id через кому; за замовчуванням KR_OWNER) — окремо від KR_REVIEWERS вибіркової перевірки.
 """
 import os, sys, json, re, html, time, datetime, urllib.request
 from zoneinfo import ZoneInfo
@@ -18,6 +20,11 @@ SITE = review.SITE
 TG = os.environ.get('MASCHTAB_SUMMARY_TG', '1') == '1'
 MONTHS = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня']
 PEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'summary_pending.json')
+# Юрій 24.12: перевірку новин отримують він і Юлія, а чернетку підсумків — окремий список (за замовчуванням лише власник)
+REVIEWERS = [x.strip() for x in os.environ.get('KR_SUMMARY_REVIEWERS', review.OWNER).split(',') if x.strip()]
+
+
+def is_reviewer(chat): return str(chat) in REVIEWERS
 
 
 def today(): return datetime.datetime.now(KYIV).strftime('%Y-%m-%d')
@@ -66,7 +73,7 @@ def kb(day):
 
 def send_draft(day, d):
     store.summary_save(day, d, 'draft')
-    for ch in review.REVIEWERS:
+    for ch in REVIEWERS:
         review.api('sendMessage', {'chat_id': ch, 'text': preview_text(day, d), 'parse_mode': 'HTML', 'disable_web_page_preview': True, 'reply_markup': kb(day)})
 
 
@@ -74,10 +81,10 @@ def make(day=None, extra=''):
     day = day or today()
     try: d = compose(day, extra)
     except Exception as ex:
-        for ch in review.REVIEWERS: review.api('sendMessage', {'chat_id': ch, 'text': f'⚠️ Підсумки дня не вдалося скласти: {str(ex)[:200]}'})
+        for ch in REVIEWERS: review.api('sendMessage', {'chat_id': ch, 'text': f'⚠️ Підсумки дня не вдалося скласти: {str(ex)[:200]}'})
         return False
     if not d:
-        for ch in review.REVIEWERS: review.api('sendMessage', {'chat_id': ch, 'text': '📝 Підсумки дня: за сьогодні замало новин на сайті.'})
+        for ch in REVIEWERS: review.api('sendMessage', {'chat_id': ch, 'text': '📝 Підсумки дня: за сьогодні замало новин на сайті.'})
         return False
     send_draft(day, d); return True
 
