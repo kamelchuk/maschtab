@@ -1,4 +1,4 @@
-# Адмінка https://maschtab.com/admin/
+# Адмінка https://maschtab.com/admin/ (або прихована адреса, див. «Прихована адреса адмінки»)
 
 Викладати лише після «так» від Юрія. DNS не потрібен: адмінка живе на тому ж домені.
 
@@ -52,19 +52,51 @@ chmod -R a+rX /opt/maschtab-admin
 cp systemd/maschtab-admin.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now maschtab-admin
 # 5. nginx (спершу звірити живий файл сайту з deploy/nginx/maschtab.conf)
 install -m 644 deploy/nginx/maschtab-admin-proxy.conf /etc/nginx/snippets/
+bash deploy/admin-path.sh --write-only   # /etc/nginx/snippets/maschtab-admin-locations.conf; без нього nginx -t не пройде
 cp deploy/nginx/maschtab.conf <файл сайту в /etc/nginx/sites-enabled/>
 nginx -t && systemctl reload nginx
-# 6. посилання для входу суперадміна (одноразове, 72 години)
-runuser -u maschtabadmin -- env MASCHTAB_DIR=/opt/maschtab MASCHTAB_STORE=/var/lib/maschtab/news.db MASCHTAB_ADMIN_DB=/var/lib/maschtab-admin/admin.db \
+# 6. посилання для входу суперадміна (одноразове, 72 години); ADMIN_PATH — щоб посилання вело на актуальну адресу
+AP=$(sed -n 's/^ADMIN_PATH=//p' /etc/maschtab-admin.env 2>/dev/null | tail -n 1)
+runuser -u maschtabadmin -- env ADMIN_PATH="$AP" MASCHTAB_DIR=/opt/maschtab MASCHTAB_STORE=/var/lib/maschtab/news.db MASCHTAB_ADMIN_DB=/var/lib/maschtab-admin/admin.db \
   /opt/maschtab-admin/venv/bin/python /opt/maschtab-admin/app.py superadmin <пошта> "<Ім'я Прізвище>"
 ```
 Далі суперадмін додає модератора в розділі «Команда» і передає йому посилання.
 
 ## Перевірка
-- `curl -sI https://maschtab.com/admin/` веде на `/admin/vhid/`; `curl -s -o /dev/null -w '%{http_code}' https://maschtab.com/admin/static/admin.css` дає 200.
+- Без ADMIN_PATH: `curl -sI https://maschtab.com/admin/` веде на `/admin/vhid/`; `curl -s -o /dev/null -w '%{http_code}' https://maschtab.com/admin/static/admin.css` дає 200.
+- З ADMIN_PATH — див. нижче «Прихована адреса адмінки».
 - `ss -ltnp | grep 8095` показує лише 127.0.0.1.
 - Після наступної новини рушія: `stat -c %a /var/lib/maschtab/news.db` дає 664, у `journalctl -u maschtab-engine` немає помилок.
 - `systemctl start maschtab-site` проходить без Traceback.
+
+## Прихована адреса адмінки (ADMIN_PATH)
+Репозиторій публічний, тому адресу `/admin/` знає кожен. Щоб адмінка відкривалася лише за секретною адресою
+`https://maschtab.com/<ADMIN_PATH>/`, секрет задається на сервері й ніколи не потрапляє в код чи git.
+
+- ADMIN_PATH не задано (або немає файлу `/etc/maschtab-admin.env`): усе як раніше, адмінка на `/admin/`.
+- ADMIN_PATH задано: адмінка (вхід, запрошення, статика, усі посилання й форми) працює під `/<ADMIN_PATH>/`,
+  а `/admin` і `/admin/...` віддають звичайну сторінку 404 сайту. Пароль, ліміт спроб входу в nginx і в адмінці, CSRF — без змін.
+- Вимоги: 16–128 символів, лише `A-Z a-z 0-9 _ -`. Непридатне значення ігнорується: адмінка лишається на `/admin/`, а скрипт нічого не змінює.
+
+Увімкнути (root на сервері, з копії репозиторію цієї гілки; адмінка вже встановлена за кроками вище):
+```bash
+# 1. оновити код адмінки, службу і конфіг nginx
+cp admin/*.py /opt/maschtab-admin/ && cp -r admin/templates admin/static /opt/maschtab-admin/ && chmod -R a+rX /opt/maschtab-admin
+cp systemd/maschtab-admin.service /etc/systemd/system/ && systemctl daemon-reload
+cp deploy/nginx/maschtab.conf <файл сайту в /etc/nginx/sites-enabled/>   # тепер підключає snippets/maschtab-admin-locations.conf
+# 2. секрет: придумати самому (наприклад, openssl rand -hex 16) і записати лише сюди
+install -m 600 /dev/null /etc/maschtab-admin.env
+echo "ADMIN_PATH=<секрет>" > /etc/maschtab-admin.env
+# 3. записати location-и nginx, перевірити nginx -t, перезапустити адмінку й nginx (за помилки nginx -t старий файл повертається)
+bash deploy/admin-path.sh
+```
+Перевірка: `curl -s -o /dev/null -w '%{http_code}' https://maschtab.com/admin/` дає 404;
+`curl -sI https://maschtab.com/<секрет>/` веде на `/<секрет>/vhid/`. Старі входи злітають (кука прив'язана до шляху) — треба увійти знову.
+Запрошення, видані до зміни, вели на `/admin/zaproshennia/...` і більше не працюють: видати нові кнопкою «Нове посилання».
+
+Змінити секрет: виправити `/etc/maschtab-admin.env` і знову `bash deploy/admin-path.sh`.
+Повернути `/admin/`: прибрати рядок ADMIN_PATH (або файл) і знову `bash deploy/admin-path.sh`.
+Секрет видно в журналі доступу nginx (`/var/log/nginx/access.log`, лише root/adm) і в `/etc/nginx/snippets/maschtab-admin-locations.conf`.
 
 ## Втрачено пароль
 Модератор або суперадмін натискає «Нове посилання» в «Команді». Для суперадміна повторити команду з кроку 6.

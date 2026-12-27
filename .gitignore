@@ -14,3 +14,5 @@ __pycache__/
 .env*
 engine/review_pending.json
 engine/summary_pending.json
+# прихована адреса адмінки: env-файл і згенеровані location-и живуть лише на сервері
+maschtab-admin-locations.conf

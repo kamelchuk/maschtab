@@ -1,5 +1,5 @@
 [Unit]
-Description=Maschtab.com: адмінка (https://maschtab.com/admin/)
+Description=Maschtab.com: адмінка (https://maschtab.com/admin/ або прихована адреса з ADMIN_PATH)
 After=network.target
 [Service]
 # окремий користувач: ключі з /etc/maschtab.env і токени ботів адмінці недоступні. Група maschtab — щоб писати в сховище новин
@@ -11,6 +11,8 @@ Environment=MASCHTAB_DIR=/opt/maschtab
 Environment=MASCHTAB_STORE=/var/lib/maschtab/news.db
 Environment=MASCHTAB_ADMIN_DB=/var/lib/maschtab-admin/admin.db
 Environment=PYTHONDONTWRITEBYTECODE=1
+# ADMIN_PATH=<секрет> — прихована адреса адмінки (deploy/ADMIN.md). Файл лише на сервері (root, 600); немає файлу — адмінка на /admin/
+EnvironmentFile=-/etc/maschtab-admin.env
 ExecStart=/opt/maschtab-admin/venv/bin/python /opt/maschtab-admin/app.py serve
 Restart=always
 RestartSec=5

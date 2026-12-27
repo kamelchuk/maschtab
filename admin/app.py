@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Адмінка maschtab.com: https://maschtab.com/admin/ (nginx -> 127.0.0.1:8095).
+"""Адмінка maschtab.com: https://maschtab.com/admin/ або прихована адреса https://maschtab.com/<ADMIN_PATH>/ (nginx -> 127.0.0.1:8095).
 
   python3 app.py serve                                  # служба maschtab-admin
   python3 app.py superadmin ПОШТА "Ім'я Прізвище"       # створити суперадміна або дати йому нове посилання для входу
@@ -7,7 +7,9 @@
 Журналіст пише чернетку -> «На перевірку» -> адмін, модератор або суперадмін публікує чи повертає з коментарем.
 Публікація = запис у сховище двигуна (engine/store.py); сайт перебудовується сам. У Telegram адмінка нічого не надсилає.
 
-Env: MASCHTAB_DIR (/opt/maschtab, звідки береться store.py), MASCHTAB_STORE, MASCHTAB_ADMIN_DB, MASCHTAB_SITE_URL, MASCHTAB_ADMIN_PORT.
+Env: MASCHTAB_DIR (/opt/maschtab, звідки береться store.py), MASCHTAB_STORE, MASCHTAB_ADMIN_DB, MASCHTAB_SITE_URL, MASCHTAB_ADMIN_PORT,
+     ADMIN_PATH (секретний шлях адмінки, 16–128 символів A-Z a-z 0-9 _ -; не задано — як раніше, /admin/).
+     Той самий ADMIN_PATH має бути в nginx: deploy/admin-path.sh пише для нього файл з location (див. deploy/ADMIN.md).
 """
 import os, re, io, sys, json, time, hmac, hashlib, sqlite3, datetime, urllib.parse
 from zoneinfo import ZoneInfo
@@ -29,12 +31,26 @@ RUBRICS = ('Війна', 'Політика', 'Офіційно', 'Економі
 STATUS = {'draft': 'Чернетка', 'review': 'На перевірці', 'returned': 'Повернуто', 'publishing': 'Публікується', 'published': 'Опубліковано'}
 PER_PAGE = 50
 Image.MAX_IMAGE_PIXELS = 40_000_000
+ADMIN_PATH_RE = r'[A-Za-z0-9_-]{16,128}'  # та сама перевірка в deploy/admin-path.sh
 
-app = Flask(__name__, static_url_path='/admin/static')
+
+def admin_prefix(value):
+    """Префікс адмінки: '/<ADMIN_PATH>' або, якщо змінну не задано чи вона непридатна, як раніше '/admin'.
+    Непридатне значення не закриває вхід: deploy/admin-path.sh його теж відкидає, тож nginx лишається на /admin/."""
+    v = (value or '').strip().strip('/')
+    if not v: return '/admin'
+    if re.fullmatch(ADMIN_PATH_RE, v): return '/' + v
+    print('ADMIN_PATH не підходить (потрібно 16–128 символів A-Z a-z 0-9 _ -): адмінка лишається на /admin/', file=sys.stderr)
+    return '/admin'
+
+
+ADMIN = admin_prefix(os.environ.get('ADMIN_PATH'))  # секрет лише в оточенні служби, у коді й git його немає
+
+app = Flask(__name__, static_url_path=ADMIN + '/static')
 app.config.update(MAX_CONTENT_LENGTH=12 * 1024 * 1024, MAX_FORM_MEMORY_SIZE=1024 * 1024)
 app.secret_key = os.urandom(32)  # лише для підпису одноразових повідомлень (flash); входи зберігаються в базі
-app.config.update(SESSION_COOKIE_NAME='__Secure-maschtab-flash', SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_PATH='/admin/')
-bp = Blueprint('a', __name__, url_prefix='/admin')
+app.config.update(SESSION_COOKIE_NAME='__Secure-maschtab-flash', SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_PATH=ADMIN + '/')
+bp = Blueprint('a', __name__, url_prefix=ADMIN)
 DUMMY = generate_password_hash(os.urandom(16).hex())
 
 
@@ -112,7 +128,7 @@ def login():
                 c.execute('update users set last_login=? where id=?', (time.time(), u['id'])); c.execute('delete from fails where email=? and ip=?', (email, client_ip()))
                 db.log(c, u, 'вхід', client_ip())
             r = redirect(url_for('a.home'))
-            r.set_cookie(COOKIE, t, max_age=db.SESSION_MAX, secure=True, httponly=True, samesite='Lax', path='/admin/')
+            r.set_cookie(COOKIE, t, max_age=db.SESSION_MAX, secure=True, httponly=True, samesite='Lax', path=ADMIN + '/')
             return r
         db.fail(email, client_ip()); msg = 'Пошта або пароль неправильні.'
     return render_template('login.html', msg=msg, email=email), 401 if msg else 200
@@ -121,7 +137,7 @@ def login():
 @bp.post('/vyhid/')
 def logout():
     with db.tx() as c: c.execute('delete from sessions where token=?', (db.sha(request.cookies.get(COOKIE, '')),))
-    r = redirect(url_for('a.login')); r.delete_cookie(COOKIE, path='/admin/', secure=True, httponly=True, samesite='Lax')
+    r = redirect(url_for('a.login')); r.delete_cookie(COOKIE, path=ADMIN + '/', secure=True, httponly=True, samesite='Lax')
     return r
 
 
@@ -450,7 +466,7 @@ def superadmin(email, name):
         if u: uid = u['id']; c.execute("update users set role='superadmin', active=1 where id=?", (uid,))
         else: uid = c.execute('insert into users(email, name, role, created) values (?,?,?,?)', (email, name, 'superadmin', time.time())).lastrowid
         t = db.invite(c, uid); db.log(c, None, 'посилання суперадміна', email)
-    return f'{SITE}/admin/zaproshennia/{t}/'
+    return f'{SITE}{ADMIN}/zaproshennia/{t}/'
 
 
 if __name__ == '__main__':

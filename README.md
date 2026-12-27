@@ -24,3 +24,17 @@ server. They are never committed here.
 
 Runtime state (`*.jsonl` logs, `seen_ids.json`, `polls.json`, `pending.json`,
 `recent_hashes.json`, `site/data/`, `site/public/`) and venvs are git-ignored.
+
+## Прихована адреса адмінки (ADMIN_PATH)
+
+Репозиторій публічний, тож адреса `/admin/` відома всім. Адмінку можна перенести на секретну адресу
+`https://maschtab.com/<ADMIN_PATH>/`: секрет живе лише на сервері у файлі `/etc/maschtab-admin.env`
+(рядок `ADMIN_PATH=...`, 16–128 символів `A-Z a-z 0-9 _ -`) і не потрапляє ні в код, ні в git.
+
+- Не задано — усе як раніше, адмінка на `/admin/`.
+- Задано — адмінка працює лише під `/<ADMIN_PATH>/`, а `/admin/` віддає звичайну 404 сайту.
+
+Увімкнути (root на сервері): записати `ADMIN_PATH=<секрет>` у `/etc/maschtab-admin.env` (права 600),
+оновити `admin/`, `systemd/maschtab-admin.service` і `deploy/nginx/maschtab.conf` на сервері та запустити
+`bash deploy/admin-path.sh` — він пише `/etc/nginx/snippets/maschtab-admin-locations.conf`, перевіряє `nginx -t`
+і перезапускає адмінку та nginx. Покроково — у `deploy/ADMIN.md`, розділ «Прихована адреса адмінки».
